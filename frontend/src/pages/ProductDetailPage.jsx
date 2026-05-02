@@ -1,100 +1,103 @@
+// pages/ProductDetailPage.jsx
 import { useParams, useNavigate } from 'react-router-dom';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
-import { useCart } from '../hooks/useCart';  // ← Nouveau chemin
-
-// Base de données des produits (à synchroniser avec FeaturedProducts)
-const productsDatabase = {
-  1: {
-    id: 1,
-    name: "Master-T 450",
-    category: "Turbocharger System",
-    price: 1240,
-    certified: true,
-    img: "https://lh3.googleusercontent.com/aida-public/AB6AXuB4n-WR-c3sRQRYC1qphM3AN-GaNFX6jF_THMDsTlrmbHE5MaFNWF4Y3toV42KU8MDQ32UjFQgR9vDN6QPBKNODBdsFiCAu88l_4eKyZ8fZUW77Q1fjASRnsl4RhmpGJktSX0G4xG12lGlyqyt95eGfgAQ04AUYPudWBG26qJWjKrbWMY3GrmQdKbbXKUpbfvDFQ3v_drLBcmlKFsN5CipP7AOh99JbDs4Mf8SmFc_FLatdea_mj4h9S561kIzsaIjuCZatwkQsv31s",
-    oemRef: "03L145701V",
-    material: "Acier Inox & Titane",
-    weight: "8.45 kg",
-    cooling: "Huile & Eau",
-    maxPressure: "2.2 Bar",
-    stock: 12,
-    rating: 4.8,
-    reviews: 128,
-    compatibility: [
-      { brand: "Audi", models: "A3, A4, Q5 (2016 — 2023)", engines: "2.0 TDI, TFSI" },
-      { brand: "Volkswagen", models: "Golf VIII, Passat, Tiguan (2017 — 2024)", engines: "2.0 TDI, TSI" },
-      { brand: "Seat / Skoda", models: "Leon, Octavia, Superb", engines: "Vérification VIN requise" }
-    ],
-    description: "L'excellence mécanique dans les moindres détails. Le Turbo Master-T 450 offre des performances exceptionnelles avec une réponse instantanée et une durabilité incomparable."
-  },
-  2: {
-    id: 2,
-    name: "Forged Alloy Pistons",
-    category: "Engine Components",
-    price: 850,
-    certified: false,
-    img: "https://lh3.googleusercontent.com/aida-public/AB6AXuBgF5sCP9LmrgBYQULRt5LqcV6c1EqzZEQEu24LSR6bHWO-hAHu6yJdhGPbw1nRgrX0GPD_Pk_23Y8ijT7lHN3HNxGIJwYOlu0IYNFvyznngguDBXxk3XGxxHnKBuN0ImbdZVU3efUmXUKIbaOCN8IXmVSdMLELcmbw5Yvv7lWwoJ3Y6xZdWtrkzCLzChpMSgN38r6DHXbNix2D29g_fhAah84QxPjsneVw0E-JxsheNtT20OFoAJ_4PQ2KRaxrHXjYCL4qPh71ruYa",
-    oemRef: "06K107066C",
-    material: "Aluminium Forgé 2618",
-    weight: "2.1 kg (set of 4)",
-    cooling: "Huile",
-    maxPressure: "N/A",
-    stock: 8,
-    rating: 4.9,
-    reviews: 64
-  },
-  3: {
-    id: 3,
-    name: "Vortex Rotors",
-    category: "Braking Solutions",
-    price: 430,
-    certified: true,
-    img: "https://lh3.googleusercontent.com/aida-public/AB6AXuDmSmU7vnX10W2VpRQvHb4HwT1aS9PXqblSik8jWLhslhwk86JgJi0_ZBjK1zN3NbSpa-7bgki0iaZ7zf7FTcAbCgyMphF0po9uki4jxEUj5UonxgrUuukMedPcp4RC00IMXzjOl0hFmeMFTrYmGhMrXP6pGig14MIfArMN7jp00hPmEOjmDUA9wv4nzxAbLLAKWBLzZdnBQiizwNHOJ_hQyeXYeVm_OvKnHbfw9VBhEKSo-usu7f8u0PK9hPOf5xGD8bzsCSKm5kSu",
-    oemRef: "8W0615301A",
-    material: "Acier Haute-Carbone",
-    weight: "9.2 kg (pair)",
-    cooling: "Ventilation Directionnelle",
-    maxPressure: "N/A",
-    stock: 25,
-    rating: 4.7,
-    reviews: 92
-  },
-  4: {
-    id: 4,
-    name: "Elite LED Assemblies",
-    category: "Lighting Design",
-    price: 1100,
-    certified: true,
-    img: "https://lh3.googleusercontent.com/aida-public/AB6AXuBxu8mUgoDGb_aPcIWsKiEapUHpWXRX8OFE-Og8sB10Y_671Bgl3--hRVkYdBMPhwIOn21EwZFnZiXD7N8t7-DAjdKHB9pXqTChIYuwGMcei_7ngvsoTa_CGzEjPAt-huYo35GDVY5o8hrxv1jvspyaIwT-N5knGeUnSTDTh1P5Jh8ppeEdgUV8ZtOzdO_TrCxDDg6p3bhqaAsA4hEuDZYClSwKNKRoGET64T1i6dgsZZ0gA4HWdwVvZGhX26Hpu5EeLYOaXBXpKM48",
-    oemRef: "4G0941773D",
-    material: "Polycarbonate + Aluminium",
-    weight: "1.8 kg (unit)",
-    cooling: "Passif",
-    maxPressure: "N/A",
-    stock: 5,
-    rating: 4.9,
-    reviews: 45
-  }
-};
+import { useCart } from '../hooks/useCart';
+import api from '../services/api';
 
 export default function ProductDetailPage() {
-  const { id } = useParams();
+  const { id } = useParams(); // id est un ObjectId (ex: 69eabd7ac645a680994c0977)
   const navigate = useNavigate();
   const { addToCart } = useCart();
+  const [product, setProduct] = useState(null);
+  const [loadingProduct, setLoadingProduct] = useState(true);
   const [mainImage, setMainImage] = useState(null);
+  const [reviews, setReviews] = useState([]);
+  const [averageRating, setAverageRating] = useState(0);
+  const [totalReviews, setTotalReviews] = useState(0);
+  const [loadingReviews, setLoadingReviews] = useState(true);
   
-  const product = productsDatabase[Number(id)];
-  
+  const currentUser = JSON.parse(localStorage.getItem('velvetUser') || '{}');
+  const currentUserId = currentUser.id;
+
+  // Récupérer le produit depuis l'API
+  useEffect(() => {
+    const fetchProduct = async () => {
+      try {
+        const res = await api.get(`/products/${id}`);
+        // ✅ Correction : extraire le produit si la réponse contient un champ 'product'
+        setProduct(res.data.product || res.data);
+      } catch (err) {
+        console.error('Erreur chargement produit:', err);
+        setProduct(null);
+      } finally {
+        setLoadingProduct(false);
+      }
+    };
+    fetchProduct();
+  }, [id]);
+
+  // Récupérer les avis du produit
+  useEffect(() => {
+    const fetchReviews = async () => {
+      try {
+        const res = await api.get(`/reviews/product/${id}`);
+        setReviews(res.data);
+        setTotalReviews(res.data.length);
+        if (res.data.length > 0) {
+          const avg = res.data.reduce((sum, r) => sum + r.rating, 0) / res.data.length;
+          setAverageRating(avg);
+        }
+      } catch (err) {
+        console.error('Erreur chargement avis:', err);
+      } finally {
+        setLoadingReviews(false);
+      }
+    };
+    if (id) fetchReviews();
+  }, [id]);
+
+  const deleteReview = async (reviewId) => {
+    if (!window.confirm('Supprimer cet avis ?')) return;
+    try {
+      await api.delete(`/reviews/${reviewId}`);
+      const newReviews = reviews.filter(r => r._id !== reviewId);
+      setReviews(newReviews);
+      setTotalReviews(newReviews.length);
+      if (newReviews.length > 0) {
+        const avg = newReviews.reduce((s, r) => s + r.rating, 0) / newReviews.length;
+        setAverageRating(avg);
+      } else {
+        setAverageRating(0);
+      }
+    } catch (error) {
+      console.error('Erreur suppression:', error);
+      alert('Erreur lors de la suppression');
+    }
+  };
+
+  if (loadingProduct) {
+    return (
+      <>
+        <Navbar />
+        <main className="pt-32 pb-20 px-6 max-w-screen-xl mx-auto min-h-[60vh] flex items-center justify-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+        </main>
+        <Footer />
+      </>
+    );
+  }
+
   if (!product) {
     return (
       <>
         <Navbar />
         <main className="pt-32 pb-20 px-6 max-w-screen-xl mx-auto min-h-[60vh] flex items-center justify-center">
           <div className="text-center">
-            <h2 className="font-headline text-3xl text-primary mb-4">Product not found</h2>
-            <button onClick={() => navigate('/')} className="bg-primary text-white px-8 py-3 rounded-full">
-              Back to Shop
+            <h2 className="font-headline text-3xl text-primary mb-4">Produit non trouvé</h2>
+            <button onClick={() => navigate('/catalog')} className="bg-primary text-white px-8 py-3 rounded-full">
+              Retour au catalogue
             </button>
           </div>
         </main>
@@ -103,78 +106,66 @@ export default function ProductDetailPage() {
     );
   }
 
-  const images = [product.img, product.img, product.img, product.img, product.img];
-  const currentImage = mainImage || product.img;
+  const images = product.images?.length ? product.images : [product.img || 'https://placehold.co/600x800/eee/ccc?text=No+Image'];
+  const currentImage = mainImage || images[0];
 
   return (
     <>
       <Navbar />
       <main className="pt-32 pb-24 px-4 md:px-8 max-w-7xl mx-auto">
+        {/* Galerie */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-16 items-start">
-          {/* Gallery Section */}
           <div className="lg:col-span-7 space-y-6">
             <div className="bg-white rounded-xl overflow-hidden shadow-sm p-2">
-              <img 
-                alt={product.name} 
-                className="w-full aspect-[4/5] object-cover rounded-lg" 
-                src={currentImage}
-              />
+              <img alt={product.name} className="w-full aspect-[4/5] object-cover rounded-lg" src={currentImage} />
             </div>
-            <div className="grid grid-cols-4 gap-4">
-              {images.map((img, idx) => (
-                <div 
-                  key={idx}
-                  onClick={() => setMainImage(img)}
-                  className="bg-white p-1 rounded-xl cursor-pointer hover:ring-2 ring-accent-blush transition-all"
-                >
-                  <img 
-                    alt={`${product.name} detail ${idx + 1}`} 
-                    className="w-full aspect-square object-cover rounded-lg" 
-                    src={img}
-                  />
-                </div>
-              ))}
-            </div>
+            {images.length > 1 && (
+              <div className="grid grid-cols-4 gap-4">
+                {images.map((img, idx) => (
+                  <div key={idx} onClick={() => setMainImage(img)} className="bg-white p-1 rounded-xl cursor-pointer hover:ring-2 ring-accent-blush transition-all">
+                    <img alt={`${product.name} ${idx+1}`} className="w-full aspect-square object-cover rounded-lg" src={img} />
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
-          {/* Product Info Section */}
+          {/* Infos produit */}
           <div className="lg:col-span-5 space-y-10">
             <div>
               <div className="flex items-center gap-4 mb-6">
                 <span className="bg-accent-blush/20 text-primary px-3 py-1 text-[10px] font-bold uppercase tracking-widest rounded-full">
                   {product.certified ? "Certifié" : "Neuf"}
                 </span>
-                <span className="text-stone-400 text-[10px] font-bold tracking-widest uppercase">
-                  REF: {product.oemRef}
-                </span>
+                {product.oemRef && (
+                  <span className="text-stone-400 text-[10px] font-bold tracking-widest uppercase">REF: {product.oemRef}</span>
+                )}
               </div>
-              <h1 className="serif text-5xl md:text-6xl text-primary font-normal leading-[1.1] mb-6">
-                {product.name}
-              </h1>
+              <h1 className="serif text-5xl md:text-6xl text-primary font-normal leading-[1.1] mb-6">{product.name}</h1>
               <div className="flex items-center gap-4 mb-8">
                 <div className="flex text-secondary">
-                  {[...Array(5)].map((_, i) => (
-                    <span key={i} className="material-symbols-outlined text-lg" style={{ fontVariationSettings: i < Math.floor(product.rating) ? "'FILL' 1" : "" }}>
-                      {i < Math.floor(product.rating) ? "star" : i < product.rating ? "star_half" : "star"}
+                  {[1,2,3,4,5].map(star => (
+                    <span key={star} className="material-symbols-outlined text-lg">
+                      {star <= Math.floor(averageRating) ? "star" : star <= averageRating ? "star_half" : "star"}
                     </span>
                   ))}
                 </div>
                 <span className="text-stone-500 text-xs font-medium tracking-wide">
-                  {product.rating} ({product.reviews} avis clients)
+                  {averageRating.toFixed(1)} ({totalReviews} avis clients)
                 </span>
               </div>
               <div className="flex items-baseline gap-4 mb-10">
-                <span className="serif text-5xl text-primary">${product.price.toLocaleString()}</span>
+                <span className="serif text-5xl text-primary">{product.price.toLocaleString()} DA</span>
               </div>
             </div>
 
-            {/* Bento Info Grid */}
+            {/* Bento grid (adapté aux champs réels) */}
             <div className="grid grid-cols-2 gap-4">
               <div className="bg-white/50 border border-outline/30 p-5 rounded-xl">
                 <p className="text-[9px] font-bold text-stone-400 uppercase tracking-[0.2em] mb-2">Disponibilité</p>
                 <p className="text-primary font-bold text-sm flex items-center gap-2 italic">
                   <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span> 
-                  {product.stock} Unités en stock
+                  {(product.stock > 0) ? `${product.stock} Unités en stock` : 'Rupture de stock'}
                 </p>
               </div>
               <div className="bg-white/50 border border-outline/30 p-5 rounded-xl">
@@ -196,10 +187,7 @@ export default function ProductDetailPage() {
             </div>
 
             <div className="space-y-4">
-              <button 
-                onClick={() => addToCart(product)}
-                className="w-full bg-primary text-white py-5 rounded-xl font-bold text-sm uppercase tracking-[0.2em] shadow-lg shadow-primary/10 hover:bg-[#5a4343] transition-all active:scale-[0.98]"
-              >
+              <button onClick={() => addToCart(product)} className="w-full bg-primary text-white py-5 rounded-xl font-bold text-sm uppercase tracking-[0.2em] shadow-lg shadow-primary/10 hover:bg-[#5a4343] transition-all active:scale-[0.98]">
                 Ajouter au panier
               </button>
               <button className="w-full border border-primary/20 py-4 rounded-xl font-bold text-primary text-[10px] uppercase tracking-[0.2em] hover:bg-white transition-all flex items-center justify-center gap-2">
@@ -210,76 +198,121 @@ export default function ProductDetailPage() {
           </div>
         </div>
 
-        {/* Technical Specs Section */}
-        <div className="mt-32 space-y-32">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-20">
-            <div className="space-y-12">
-              <div className="space-y-4">
-                <h2 className="serif text-4xl text-primary flex items-center gap-4">
-                  <span className="w-8 h-[1px] bg-secondary"></span>
-                  Spécifications
-                </h2>
-                <p className="text-stone-500 text-sm italic font-light">L'excellence mécanique dans les moindres détails.</p>
-              </div>
-              <div className="space-y-2">
-                <div className="flex justify-between py-6 border-b border-outline/20 group hover:border-accent-blush transition-colors">
-                  <span className="text-stone-400 font-bold uppercase text-[9px] tracking-[0.2em]">Référence OEM</span>
-                  <span className="text-primary font-medium serif">{product.oemRef}</span>
+        {/* Spécifications techniques (si présentes) */}
+        {product.material && (
+          <div className="mt-32 space-y-32">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-20">
+              <div className="space-y-12">
+                <div className="space-y-4">
+                  <h2 className="serif text-4xl text-primary flex items-center gap-4">
+                    <span className="w-8 h-[1px] bg-secondary"></span> Spécifications
+                  </h2>
+                  <p className="text-stone-500 text-sm italic font-light">Détails techniques du produit.</p>
                 </div>
-                <div className="flex justify-between py-6 border-b border-outline/20 group hover:border-accent-blush transition-colors">
-                  <span className="text-stone-400 font-bold uppercase text-[9px] tracking-[0.2em]">Matériau</span>
-                  <span className="text-primary font-medium serif">{product.material}</span>
-                </div>
-                <div className="flex justify-between py-6 border-b border-outline/20 group hover:border-accent-blush transition-colors">
-                  <span className="text-stone-400 font-bold uppercase text-[9px] tracking-[0.2em]">Poids Net</span>
-                  <span className="text-primary font-medium serif">{product.weight}</span>
-                </div>
-                {product.cooling && (
-                  <div className="flex justify-between py-6 border-b border-outline/20 group hover:border-accent-blush transition-colors">
-                    <span className="text-stone-400 font-bold uppercase text-[9px] tracking-[0.2em]">Refroidissement</span>
-                    <span className="text-primary font-medium serif">{product.cooling}</span>
-                  </div>
-                )}
-                {product.maxPressure && product.maxPressure !== "N/A" && (
-                  <div className="flex justify-between py-6 border-b border-outline/20 group hover:border-accent-blush transition-colors">
-                    <span className="text-stone-400 font-bold uppercase text-[9px] tracking-[0.2em]">Pression Max</span>
-                    <span className="text-primary font-medium serif">{product.maxPressure}</span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Compatibility Section */}
-            <div className="glass p-12 rounded-[2rem] relative overflow-hidden shadow-sm border border-white/50">
-              <div className="absolute -top-12 -right-12 p-8 opacity-[0.03] pointer-events-none">
-                <span className="material-symbols-outlined text-[200px]">directions_car</span>
-              </div>
-              <h2 className="serif text-3xl text-primary mb-12">Compatibilité</h2>
-              <div className="space-y-10">
-                {product.compatibility ? (
-                  product.compatibility.map((comp, idx) => (
-                    <div key={idx} className="flex gap-6 items-start">
-                      <div className="w-10 h-10 bg-accent-blush/30 rounded-full flex items-center justify-center shrink-0">
-                        <span className="material-symbols-outlined text-primary text-lg">check</span>
-                      </div>
-                      <div>
-                        <h3 className="serif text-xl text-primary mb-1 italic">{comp.brand}</h3>
-                        <p className="text-stone-500 text-sm font-light">{comp.models}</p>
-                        <p className="text-[9px] text-secondary font-bold uppercase tracking-widest mt-2">
-                          Motorisation: {comp.engines}
-                        </p>
-                      </div>
+                <div className="space-y-2">
+                  {product.oemRef && (
+                    <div className="flex justify-between py-6 border-b border-outline/20">
+                      <span className="text-stone-400 font-bold uppercase text-[9px] tracking-[0.2em]">Référence OEM</span>
+                      <span className="text-primary font-medium serif">{product.oemRef}</span>
                     </div>
-                  ))
+                  )}
+                  {product.material && (
+                    <div className="flex justify-between py-6 border-b border-outline/20">
+                      <span className="text-stone-400 font-bold uppercase text-[9px] tracking-[0.2em]">Matériau</span>
+                      <span className="text-primary font-medium serif">{product.material}</span>
+                    </div>
+                  )}
+                  {product.weight && (
+                    <div className="flex justify-between py-6 border-b border-outline/20">
+                      <span className="text-stone-400 font-bold uppercase text-[9px] tracking-[0.2em]">Poids Net</span>
+                      <span className="text-primary font-medium serif">{product.weight}</span>
+                    </div>
+                  )}
+                  {product.cooling && (
+                    <div className="flex justify-between py-6 border-b border-outline/20">
+                      <span className="text-stone-400 font-bold uppercase text-[9px] tracking-[0.2em]">Refroidissement</span>
+                      <span className="text-primary font-medium serif">{product.cooling}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="glass p-12 rounded-[2rem] relative overflow-hidden shadow-sm border border-white/50">
+                <div className="absolute -top-12 -right-12 p-8 opacity-[0.03] pointer-events-none">
+                  <span className="material-symbols-outlined text-[200px]">directions_car</span>
+                </div>
+                <h2 className="serif text-3xl text-primary mb-12">Compatibilité</h2>
+                {product.compatibility ? (
+                  <div className="space-y-10">
+                    {product.compatibility.map((comp, idx) => (
+                      <div key={idx} className="flex gap-6 items-start">
+                        <div className="w-10 h-10 bg-accent-blush/30 rounded-full flex items-center justify-center shrink-0">
+                          <span className="material-symbols-outlined text-primary text-lg">check</span>
+                        </div>
+                        <div>
+                          <h3 className="serif text-xl text-primary mb-1 italic">{comp.brand}</h3>
+                          <p className="text-stone-500 text-sm font-light">{comp.models}</p>
+                          <p className="text-[9px] text-secondary font-bold uppercase tracking-widest mt-2">
+                            Motorisation: {comp.engines}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 ) : (
                   <p className="text-stone-500 italic">Consultez notre équipe pour la compatibilité avec votre véhicule.</p>
                 )}
-              </div>
-              <div className="mt-12 p-6 bg-white/30 rounded-xl border border-white/50 text-[11px] text-primary italic leading-relaxed">
-                <p><strong>Note Technique :</strong> L'installation requiert l'expertise d'un atelier certifié Velvet.</p>
+                <div className="mt-12 p-6 bg-white/30 rounded-xl border border-white/50 text-[11px] text-primary italic leading-relaxed">
+                  <p><strong>Note Technique :</strong> L'installation requiert l'expertise d'un atelier certifié Velvet.</p>
+                </div>
               </div>
             </div>
           </div>
+        )}
+
+        {/* SECTION AVIS CLIENTS */}
+        <div className="mt-16 pt-8 border-t border-stone-100">
+          <h2 className="font-headline text-2xl text-primary mb-6">Avis clients</h2>
+          {loadingReviews ? (
+            <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div></div>
+          ) : reviews.length === 0 ? (
+            <div className="text-center py-10 bg-stone-50 rounded-xl">
+              <span className="material-symbols-outlined text-4xl text-stone-400">chat</span>
+              <p className="text-stone-500 mt-2">Aucun avis pour le moment.</p>
+              <p className="text-xs text-stone-400 mt-1">Soyez le premier à donner votre avis après achat.</p>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {reviews.map(rev => (
+                <div key={rev._id} className="bg-white p-5 rounded-xl shadow-sm border border-stone-100">
+                  <div className="flex items-center justify-between flex-wrap gap-3 mb-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center">
+                        <span className="material-symbols-outlined text-primary">person</span>
+                      </div>
+                      <div>
+                        <p className="font-medium">{rev.userName}</p>
+                        <div className="flex gap-1">
+                          {[1,2,3,4,5].map(star => (
+                            <span key={star} className={`text-sm ${star <= rev.rating ? 'text-yellow-400' : 'text-stone-300'}`}>★</span>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs text-stone-400">{new Date(rev.createdAt).toLocaleDateString('fr-FR')}</span>
+                      {rev.userId === currentUserId && (
+                        <button onClick={() => deleteReview(rev._id)} className="text-red-500 text-xs hover:underline flex items-center gap-1">
+                          <span className="material-symbols-outlined text-sm">delete</span>
+                          Supprimer
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <p className="text-stone-600 text-sm leading-relaxed">{rev.comment}</p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </main>
       <Footer />

@@ -23,18 +23,32 @@ router.get('/', authMiddleware, async (req, res) => {
     console.log(`🟢 [CONVERSATIONS] ${conversations.length} conversations trouvées`);
     
     const enrichedConversations = await Promise.all(conversations.map(async (conv) => {
-      // ✅ Correction: Vérifier que participants existe et n'est pas null
       if (!conv.participants || conv.participants.length === 0) {
         return null;
       }
       
       const otherParticipant = conv.participants.find(p => p && p.userId && p.userId.toString() !== req.userId);
       let otherUser = null;
+      let avatarUrl = null;
+      
       if (otherParticipant && otherParticipant.userId) {
         otherUser = await User.findById(otherParticipant.userId).select('name email avatar role');
+        
+        // ✅ FORMATER L'URL DE L'AVATAR
+        if (otherUser && otherUser.avatar) {
+          let avatar = otherUser.avatar;
+          if (!avatar.startsWith('http') && !avatar.startsWith('data:')) {
+            if (avatar.startsWith('/uploads/')) {
+              avatarUrl = `http://localhost:5000${avatar}`;
+            } else {
+              avatarUrl = `http://localhost:5000/uploads/avatars/${avatar}`;
+            }
+          } else {
+            avatarUrl = avatar;
+          }
+        }
       }
       
-      // ✅ Correction: Vérifier que messages existe
       const unreadCount = conv.messages && conv.messages.length > 0 
         ? conv.messages.filter(m => m && m.senderId && m.senderId.toString() !== req.userId && !m.readBy.includes(userId)).length
         : 0;
@@ -43,7 +57,7 @@ router.get('/', authMiddleware, async (req, res) => {
         _id: conv._id,
         name: conv.type === 'ai' ? 'Concierge IA' : (otherUser?.name || 'Utilisateur'),
         userEmail: otherUser?.email,
-        userAvatar: otherUser?.avatar,
+        userAvatar: avatarUrl,  // ✅ URL formatée
         userRole: otherUser?.role,
         lastMessage: conv.lastMessage || 'Nouvelle conversation',
         lastMessageTime: conv.lastMessageTime || conv.updatedAt,
@@ -54,10 +68,8 @@ router.get('/', authMiddleware, async (req, res) => {
       };
     }));
     
-    // Filtrer les conversations null
     const validConversations = enrichedConversations.filter(c => c !== null);
     
-    // Ajouter conversation IA par défaut
     const hasAI = validConversations.some(c => c.isAI);
     if (!hasAI) {
       validConversations.unshift({
@@ -547,6 +559,103 @@ router.get('/sellers', authMiddleware, async (req, res) => {
     res.json(sellers);
   } catch (error) {
     console.error('❌ Erreur sellers:', error);
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// backend/routes/conversations.js - Modifiez la route POST /:conversationId/send
+
+// POST - Envoyer un message
+router.post('/:conversationId/send', authMiddleware, async (req, res) => {
+  try {
+    const { conversationId } = req.params;
+    const { content, type, imageUrl, productId, productName, productPrice } = req.body;
+    
+    console.log(`🟢 [SEND] Conversation: ${conversationId}`);
+    console.log(`🟢 [SEND] Contenu: ${content?.substring(0, 50)}`);
+    
+    const user = await User.findById(req.userId);
+    let conversation = await Conversation.findById(conversationId);
+    
+    if (!conversation) {
+      return res.status(404).json({ message: 'Conversation non trouvée' });
+    }
+    
+    const messageObj = {
+      content: content,
+      senderId: req.userId,
+      senderName: user.name,
+      senderRole: user.role,
+      timestamp: new Date(),
+      readBy: [req.userId],
+      type: type || 'text'
+    };
+    
+    if (type === 'image' && imageUrl) messageObj.imageUrl = imageUrl;
+    if (type === 'product' && productId) {
+      messageObj.productId = productId;
+      messageObj.productName = productName;
+      messageObj.productPrice = productPrice;
+    }
+    
+    conversation.messages.push(messageObj);
+    conversation.lastMessage = content;
+    conversation.lastMessageTime = new Date();
+    conversation.updatedAt = new Date();
+    await conversation.save();
+    
+    console.log(`🟢 [SEND] Message envoyé, total: ${conversation.messages.length}`);
+    
+    // ✅ NOTIFICATION POUR L'AUTRE PARTICIPANT
+    const Notification = require('../models/Notification');
+    const otherParticipant = conversation.participants.find(p => p.userId.toString() !== req.userId);
+    
+    if (otherParticipant) {
+      const notification = new Notification({
+        userId: otherParticipant.userId,
+        title: `Nouveau message de ${user.name}`,
+        message: content.length > 50 ? content.substring(0, 50) + '...' : content,
+        type: 'message',
+        isRead: false,
+        metadata: { 
+          conversationId: conversation._id,
+          senderId: req.userId,
+          senderName: user.name
+        }
+      });
+      await notification.save();
+      console.log(`✅ [SEND] Notification créée pour ${otherParticipant.userId}`);
+      
+      // Émettre via socket
+      const io = req.app.get('io');
+      if (io) {
+        io.to(`user_${otherParticipant.userId}`).emit('new-notification', {
+          id: notification._id,
+          title: notification.title,
+          message: notification.message,
+          type: 'message',
+          metadata: { conversationId: conversation._id }
+        });
+        console.log(`✅ [SEND] Notification émise via socket`);
+      }
+    }
+    
+    // Socket.IO pour le message
+    const io = req.app.get('io');
+    if (io) {
+      conversation.participants.forEach(participant => {
+        if (participant.userId.toString() !== req.userId) {
+          io.to(`user_${participant.userId}`).emit('new-message', {
+            conversationId: conversation._id,
+            message: messageObj
+          });
+        }
+      });
+    }
+    
+    res.status(201).json({ success: true, message: messageObj });
+  } catch (error) {
+    console.error('❌ Erreur envoi:', error);
     res.status(500).json({ message: error.message });
   }
 });

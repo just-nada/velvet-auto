@@ -16,6 +16,19 @@ router.get('/', async (req, res) => {
   }
 });
 
+// GET - Toutes les catégories avec leurs sous-catégories (pour vendeurs et clients)
+router.get('/all-active', async (req, res) => {
+  try {
+    const categories = await Category.find({ isActive: true })
+      .sort({ displayOrder: 1, name: 1 })
+      .populate('parentCategory', 'name slug');
+    res.json(categories);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+
 // GET - Toutes les catégories (admin)
 router.get('/all', authMiddleware, async (req, res) => {
   try {
@@ -139,6 +152,20 @@ router.delete('/:id', authMiddleware, async (req, res) => {
     res.json({ message: 'Catégorie supprimée' });
   } catch (error) {
     console.error('Erreur DELETE:', error);
+    res.status(500).json({ message: error.message });
+  }
+});
+
+// GET - Récupérer toutes les catégories (pour vendeurs et clients) - version alternative
+router.get('/public', async (req, res) => {
+  try {
+    const categories = await Category.find({ isActive: true })
+      .sort({ displayOrder: 1, name: 1 })
+      .populate('parentCategory', 'name');
+    
+    res.json(categories);
+  } catch (error) {
+    console.error('Erreur:', error);
     res.status(500).json({ message: error.message });
   }
 });

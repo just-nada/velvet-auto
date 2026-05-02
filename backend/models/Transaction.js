@@ -1,48 +1,64 @@
+// backend/models/Transaction.js
 const mongoose = require('mongoose');
 
 const transactionSchema = new mongoose.Schema({
-  sellerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  sellerName: { type: String, required: true },
-  sellerEmail: { type: String, required: true },
-  amount: { type: Number, required: true },
-  commission: { type: Number, required: true }, // Commission prélevée par le site
-  netAmount: { type: Number, required: true }, // Montant net reversé au vendeur
+  // Type de transaction
   type: { 
     type: String, 
-    enum: ['payout', 'commission', 'refund', 'bonus'],
-    default: 'payout'
+    enum: ['order_payment', 'seller_payout', 'refund', 'commission'],
+    required: true 
   },
-  status: {
-    type: String,
-    enum: ['pending', 'processing', 'completed', 'failed', 'cancelled'],
+  
+  // Montants
+  amount: { type: Number, required: true }, // Montant brut
+  commission: { type: Number, default: 0 }, // Commission plateforme
+  netAmount: { type: Number, default: 0 }, // Montant net après commission
+  
+  // Taux de commission (en %)
+  commissionRate: { type: Number, default: 15 },
+  
+  // Références
+  orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order' },
+  sellerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  buyerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  processedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  
+  // Statut
+  status: { 
+    type: String, 
+    enum: ['pending', 'processing', 'completed', 'failed', 'cancelled', 'refunded'],
     default: 'pending'
   },
-  paymentMethod: {
-    type: String,
-    enum: ['bank_transfer', 'paypal', 'stripe', 'simulation'],
+  
+  // Méthode de paiement
+  paymentMethod: { 
+    type: String, 
+    enum: ['card', 'cash', 'bank_transfer', 'paypal', 'stripe', 'simulation', 'edahabia', 'baridimob'],
     default: 'simulation'
   },
+  
+  // Détails de paiement
   paymentDetails: {
-    accountName: { type: String, default: '' },
-    accountNumber: { type: String, default: '' },
-    bankName: { type: String, default: '' },
-    paypalEmail: { type: String, default: '' }
+    transactionId: String,
+    cardLast4: String,
+    cardBrand: String,
+    bankAccount: String,
+    paypalEmail: String,
+    notes: String
   },
-  reference: { type: String, unique: true },
-  description: { type: String, default: '' },
-  processedAt: { type: Date },
-  processedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-  notes: { type: String, default: '' },
+  
+  // Dates
   createdAt: { type: Date, default: Date.now },
-  updatedAt: { type: Date, default: Date.now }
+  processedAt: { type: Date },
+  completedAt: { type: Date },
+  // Métadonnées
+  description: { type: String },
+  metadata: { type: mongoose.Schema.Types.Mixed, default: {} }
 });
 
-transactionSchema.pre('save', function(next) {
-  this.updatedAt = Date.now();
-  if (!this.reference) {
-    this.reference = 'TXN-' + Date.now() + '-' + Math.random().toString(36).substr(2, 6).toUpperCase();
-  }
-  next();
-});
+// Index pour les recherches
+transactionSchema.index({ sellerId: 1, createdAt: -1 });
+transactionSchema.index({ orderId: 1 });
+transactionSchema.index({ status: 1, type: 1 });
 
 module.exports = mongoose.model('Transaction', transactionSchema);

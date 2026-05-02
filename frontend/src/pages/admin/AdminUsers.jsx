@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import AdminLayout from './AdminLayout';
 import api from '../../services/api';
 
 export default function AdminUsers() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [users, setUsers] = useState([]);
   const [currentAdminId, setCurrentAdminId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -12,11 +13,17 @@ export default function AdminUsers() {
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [periodFilter, setPeriodFilter] = useState('all');
+  const [reportedFilter, setReportedFilter] = useState(false);
+
+  // Lire le paramètre d'URL ?filter=reported
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    setReportedFilter(params.get('filter') === 'reported');
+  }, [location.search]);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
     const user = JSON.parse(localStorage.getItem('velvetUser') || '{}');
-    
     if (!token || user.role !== 'admin') {
       navigate('/auth');
       return;
@@ -42,7 +49,6 @@ export default function AdminUsers() {
       alert('Vous ne pouvez pas suspendre votre propre compte administrateur');
       return;
     }
-    
     if (window.confirm('Suspendre ce compte utilisateur ?')) {
       try {
         await api.put(`/admin/users/${userId}/suspend`);
@@ -69,7 +75,6 @@ export default function AdminUsers() {
       alert('Vous ne pouvez pas supprimer votre propre compte administrateur');
       return;
     }
-    
     if (window.confirm('⚠️ Supprimer définitivement ce compte ? Toutes les données associées seront perdues. Cette action est irréversible.')) {
       try {
         await api.delete(`/admin/users/${userId}`);
@@ -85,7 +90,6 @@ export default function AdminUsers() {
     const createdAt = new Date(date);
     const now = new Date();
     const diffDays = Math.floor((now - createdAt) / (1000 * 60 * 60 * 24));
-    
     switch(periodFilter) {
       case 'week': return diffDays <= 7;
       case 'month': return diffDays <= 30;
@@ -94,7 +98,6 @@ export default function AdminUsers() {
     }
   };
 
-  // Fonction pour obtenir le libellé du rôle
   const getRoleLabel = (role) => {
     switch(role) {
       case 'admin': return 'Administrateur';
@@ -103,7 +106,6 @@ export default function AdminUsers() {
     }
   };
 
-  // Fonction pour obtenir la couleur du rôle
   const getRoleColor = (role) => {
     switch(role) {
       case 'admin': return 'bg-primary/10 text-primary';
@@ -120,12 +122,13 @@ export default function AdminUsers() {
       (statusFilter === 'active' && user.isActive !== false) ||
       (statusFilter === 'suspended' && user.isActive === false);
     const matchesPeriod = getDateFilter(user.createdAt);
-    
-    return matchesSearch && matchesRole && matchesStatus && matchesPeriod;
+    const matchesReported = !reportedFilter || (user.reportCount && user.reportCount > 0);
+    return matchesSearch && matchesRole && matchesStatus && matchesPeriod && matchesReported;
   });
 
   const activeCount = users.filter(u => u.isActive !== false).length;
   const suspendedCount = users.filter(u => u.isActive === false).length;
+  const reportedCount = users.filter(u => u.reportCount > 0).length;
 
   if (loading) {
     return (
@@ -146,7 +149,7 @@ export default function AdminUsers() {
           <p className="text-sm text-stone-500">Gérez les comptes clients et vendeurs</p>
         </header>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-6">
           <div className="bg-white rounded-xl p-4 shadow-sm border border-stone-100">
             <p className="text-stone-400 text-xs uppercase tracking-wider">Total utilisateurs</p>
             <p className="font-headline text-2xl text-primary">{users.length}</p>
@@ -158,6 +161,10 @@ export default function AdminUsers() {
           <div className="bg-white rounded-xl p-4 shadow-sm border border-stone-100">
             <p className="text-stone-400 text-xs uppercase tracking-wider">Comptes suspendus</p>
             <p className="font-headline text-2xl text-orange-500">{suspendedCount}</p>
+          </div>
+          <div className="bg-white rounded-xl p-4 shadow-sm border border-stone-100">
+            <p className="text-stone-400 text-xs uppercase tracking-wider">Comptes signalés</p>
+            <p className="font-headline text-2xl text-red-500">{reportedCount}</p>
           </div>
         </div>
 
@@ -172,38 +179,31 @@ export default function AdminUsers() {
             />
             <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 text-lg">search</span>
           </div>
-          
-          <select
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            className="px-4 py-2 border border-stone-200 rounded-lg focus:ring-2 focus:ring-primary/40 outline-none"
-          >
+          <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} className="px-4 py-2 border rounded-lg">
             <option value="all">Tous les rôles</option>
             <option value="user">Clients</option>
             <option value="seller">Vendeurs</option>
             <option value="admin">Administrateurs</option>
           </select>
-          
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-4 py-2 border border-stone-200 rounded-lg focus:ring-2 focus:ring-primary/40 outline-none"
-          >
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-4 py-2 border rounded-lg">
             <option value="all">Tous les statuts</option>
             <option value="active">Actifs</option>
             <option value="suspended">Suspendus</option>
           </select>
-          
-          <select
-            value={periodFilter}
-            onChange={(e) => setPeriodFilter(e.target.value)}
-            className="px-4 py-2 border border-stone-200 rounded-lg focus:ring-2 focus:ring-primary/40 outline-none"
-          >
+          <select value={periodFilter} onChange={(e) => setPeriodFilter(e.target.value)} className="px-4 py-2 border rounded-lg">
             <option value="all">Toutes les périodes</option>
             <option value="week">Dernière semaine</option>
             <option value="month">Dernier mois</option>
             <option value="year">Dernière année</option>
           </select>
+          <button
+            onClick={() => setReportedFilter(!reportedFilter)}
+            className={`px-4 py-2 rounded-lg border transition ${
+              reportedFilter ? 'bg-red-500 text-white border-red-500' : 'bg-white text-stone-600 border-stone-200'
+            }`}
+          >
+            {reportedFilter ? '✓ Signalés uniquement' : 'Filtrer signalés'}
+          </button>
         </div>
 
         <div className="bg-white rounded-xl shadow-sm border border-stone-100 overflow-hidden">
@@ -214,6 +214,7 @@ export default function AdminUsers() {
                   <th className="px-6 py-4">Utilisateur</th>
                   <th className="px-6 py-4">Email</th>
                   <th className="px-6 py-4">Rôle</th>
+                  <th className="px-6 py-4">Signalements</th>
                   <th className="px-6 py-4">Inscrit le</th>
                   <th className="px-6 py-4">Statut</th>
                   <th className="px-6 py-4">Actions</th>
@@ -221,15 +222,11 @@ export default function AdminUsers() {
               </thead>
               <tbody className="divide-y divide-stone-100">
                 {filteredUsers.length === 0 ? (
-                  <tr>
-                    <td colSpan="6" className="px-6 py-12 text-center text-stone-500">
-                      Aucun utilisateur trouvé
-                    </td>
-                  </tr>
+                  <tr><td colSpan="7" className="px-6 py-12 text-center text-stone-500">Aucun utilisateur trouvé</td></tr>
                 ) : (
                   filteredUsers.map(user => {
                     const isCurrentAdmin = user._id === currentAdminId;
-                    
+                    const reportCount = user.reportCount || 0;
                     return (
                       <tr key={user._id} className="hover:bg-stone-50 transition">
                         <td className="px-6 py-4">
@@ -239,9 +236,7 @@ export default function AdminUsers() {
                             </div>
                             <div>
                               <span className="font-medium">{user.name}</span>
-                              {isCurrentAdmin && (
-                                <span className="ml-2 text-[10px] bg-primary/20 text-primary px-2 py-0.5 rounded-full">Vous</span>
-                              )}
+                              {isCurrentAdmin && <span className="ml-2 text-[10px] bg-primary/20 text-primary px-2 py-0.5 rounded-full">Vous</span>}
                             </div>
                           </div>
                         </td>
@@ -251,14 +246,16 @@ export default function AdminUsers() {
                             {getRoleLabel(user.role)}
                           </span>
                           {user.role === 'seller' && user.sellerInfo?.storeName && (
-                            <p className="text-[10px] text-stone-400 mt-1">
-                              Boutique: {user.sellerInfo.storeName}
-                            </p>
+                            <p className="text-[10px] text-stone-400 mt-1">Boutique: {user.sellerInfo.storeName}</p>
                           )}
-                          {user.sellerRequest?.status === 'pending' && (
-                            <p className="text-[10px] text-amber-600 mt-1">
-                              Demande vendeur en attente
-                            </p>
+                        </td>
+                        <td className="px-6 py-4">
+                          {reportCount > 0 ? (
+                            <span className="bg-red-100 text-red-700 text-xs font-bold px-2 py-1 rounded-full">
+                              {reportCount} signalement{reportCount > 1 ? 's' : ''}
+                            </span>
+                          ) : (
+                            <span className="text-stone-400 text-xs">—</span>
                           )}
                         </td>
                         <td className="px-6 py-4 text-sm">{new Date(user.createdAt).toLocaleDateString()}</td>
@@ -275,27 +272,15 @@ export default function AdminUsers() {
                             {!isCurrentAdmin && (
                               <>
                                 {user.isActive !== false ? (
-                                  <button 
-                                    onClick={() => handleSuspend(user._id)} 
-                                    className="p-1.5 bg-orange-100 rounded-lg text-orange-600 hover:bg-orange-200 transition" 
-                                    title="Suspendre"
-                                  >
+                                  <button onClick={() => handleSuspend(user._id)} className="p-1.5 bg-orange-100 rounded-lg text-orange-600 hover:bg-orange-200 transition" title="Suspendre">
                                     <span className="material-symbols-outlined text-sm">block</span>
                                   </button>
                                 ) : (
-                                  <button 
-                                    onClick={() => handleActivate(user._id)} 
-                                    className="p-1.5 bg-green-100 rounded-lg text-green-600 hover:bg-green-200 transition" 
-                                    title="Activer"
-                                  >
+                                  <button onClick={() => handleActivate(user._id)} className="p-1.5 bg-green-100 rounded-lg text-green-600 hover:bg-green-200 transition" title="Activer">
                                     <span className="material-symbols-outlined text-sm">check_circle</span>
                                   </button>
                                 )}
-                                <button 
-                                  onClick={() => handleDelete(user._id)} 
-                                  className="p-1.5 bg-red-100 rounded-lg text-red-600 hover:bg-red-200 transition" 
-                                  title="Supprimer"
-                                >
+                                <button onClick={() => handleDelete(user._id)} className="p-1.5 bg-red-100 rounded-lg text-red-600 hover:bg-red-200 transition" title="Supprimer">
                                   <span className="material-symbols-outlined text-sm">delete</span>
                                 </button>
                               </>

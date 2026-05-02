@@ -10,7 +10,6 @@ const fs = require('fs');
 const http = require('http');
 const socketIo = require('socket.io');
 
-const dashboardRoutes = require('./routes/dashboard');
 const authRoutes = require('./routes/auth');
 const productRoutes = require('./routes/products');
 const orderRoutes = require('./routes/orders');
@@ -25,6 +24,13 @@ const announcementPublicRoutes = require('./routes/announcements');
 const userRoutes = require('./routes/user');
 const favoritesRoutes = require('./routes/favorites');
 const conversationRoutes = require('./routes/conversation'); // Routes pour les conversations client
+const paymentRoutes = require('./routes/payments');
+const refundRoutes = require('./routes/refunds');
+const adminMessagingRoutes = require('./routes/adminMessaging');
+const reviewRoutes = require('./routes/reviews');
+const reportRoutes = require('./routes/reports');
+const dashboardRoutes = require('./routes/dashboardRoutes');
+
 
 // IMPORTANT: Importer le middleware d'authentification
 const authMiddleware = require('./middleware/auth');
@@ -144,12 +150,19 @@ app.use('/api/cart', cartRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/dashboard', dashboardRoutes);  
 app.use('/api/shipping', shippingRoutes);
-app.use('/api/notification', notificationRoutes);
+app.use('/api/notifications', notificationRoutes);
 app.use('/api/seller', sellerRoutes);
-app.use('/api/user', userRoutes);
+app.use('/api/users', userRoutes);
 app.use('/api/favorites', favoritesRoutes);
 app.use('/api/conversations', conversationRoutes); // Routes pour les conversations client
 app.use('/api/chat', messageRoutes); // ✅ AJOUTER cette ligne pour les routes admin de messagerie
+app.use('/api/payments', paymentRoutes);
+app.use('/api/refunds', refundRoutes);
+app.use('/api/admin/messaging', adminMessagingRoutes);
+app.use('/api/reviews', reviewRoutes);
+app.use('/api/reports', reportRoutes);
+app.use('/uploads', express.static('uploads'));
+app.use('/api/dashboard', dashboardRoutes);
 
 // Servir les fichiers statiques
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
@@ -376,6 +389,44 @@ async function createDefaultAIConversation() {
   }
 }
 
+// Dans server.js, ajoutez
+const refundStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const dir = './uploads/refunds';
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+    cb(null, 'refund-' + uniqueSuffix + path.extname(file.originalname));
+  }
+});
+
+const uploadRefund = multer({ 
+  storage: refundStorage,
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = /jpeg|jpg|png|gif|webp/;
+    const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
+    const mimetype = allowedTypes.test(file.mimetype);
+    if (mimetype && extname) return cb(null, true);
+    cb(new Error('Seules les images sont autorisées'));
+  }
+});
+
+app.post('/api/upload/refund-proof', authMiddleware, uploadRefund.single('image'), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ message: 'Aucun fichier uploadé' });
+    }
+    const imageUrl = `/uploads/refunds/${req.file.filename}`;
+    res.json({ url: imageUrl });
+  } catch (error) {
+    console.error('Erreur upload:', error);
+    res.status(500).json({ message: error.message });
+  }
+});
+
 // ============ CONNEXION MONGODB ============
 const mongoURI = process.env.MONGO_URI;
 console.log('🔗 Connexion à MongoDB...');
@@ -394,6 +445,7 @@ const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
   console.log(`🚀 Serveur démarré sur http://localhost:${PORT}`);
 });
+
 
 console.log('📋 Routes disponibles:');
 console.log('  - /api/conversations');

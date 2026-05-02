@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import ProfileModal from '../../components/ProfileModal';
 import api from '../../services/api';
+import { initSocket } from '../../services/socket';
 
 const MenuItem = ({ path, icon, label, isActive }) => (
   <Link
@@ -29,6 +30,8 @@ export default function ClientLayout({ children }) {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [becomeSellerLoading, setBecomeSellerLoading] = useState(false);
   const [showBecomeSellerModal, setShowBecomeSellerModal] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [cartCount, setCartCount] = useState(0);
 
   const getAvatarUrl = () => {
     if (!user?.avatar) return null;
@@ -37,6 +40,48 @@ export default function ClientLayout({ children }) {
     if (user.avatar.startsWith('/uploads/')) return `http://localhost:5000${user.avatar}`;
     return `http://localhost:5000/uploads/avatars/${user.avatar}`;
   };
+
+  // Récupérer le nombre de notifications non lues
+  const fetchUnreadCount = async () => {
+    try {
+      const response = await api.get('/notifications/unread-count');
+      setUnreadCount(response.data.count || 0);
+    } catch (error) {
+      console.error('Erreur chargement compteur notifications:', error);
+    }
+  };
+
+  // Récupérer le nombre d'articles dans le panier
+  const fetchCartCount = async () => {
+    try {
+      const response = await api.get('/cart');
+      const count = response.data.items?.reduce((sum, item) => sum + item.quantity, 0) || 0;
+      setCartCount(count);
+      localStorage.setItem('cartCount', count.toString());
+    } catch (error) {
+      console.error('Erreur chargement panier:', error);
+    }
+  };
+
+  // Écouter les nouvelles notifications via socket
+  useEffect(() => {
+    if (user?._id) {
+      const socket = initSocket(user._id);
+      
+      socket.on('new-notification', (data) => {
+        console.log('📨 Nouvelle notification reçue:', data);
+        fetchUnreadCount();
+      });
+      
+      // Écouter les mises à jour du panier
+      window.addEventListener('cartUpdated', fetchCartCount);
+      
+      return () => {
+        socket.off('new-notification');
+        window.removeEventListener('cartUpdated', fetchCartCount);
+      };
+    }
+  }, [user?._id]);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -50,6 +95,8 @@ export default function ClientLayout({ children }) {
         const response = await api.get('/auth/me');
         setUser(response.data);
         localStorage.setItem('velvetUser', JSON.stringify(response.data));
+        fetchUnreadCount();
+        fetchCartCount();
       } catch (error) {
         console.error('Erreur:', error);
         if (error.response?.status === 401) {
@@ -71,15 +118,29 @@ export default function ClientLayout({ children }) {
   };
 
   const handleBecomeSeller = async () => {
+    console.log('🔵 [FRONTEND] Bouton Devenir vendeur cliqué');
     setBecomeSellerLoading(true);
+    
     try {
-      const response = await api.post('/users/request-seller');
+      console.log('🔵 [FRONTEND] Envoi de la requête...');
+      const response = await api.post('/users/request-seller', {
+        storeName: `${user?.name}'s Shop`,
+        storeDescription: ''
+      });
+      
+      console.log('✅ [FRONTEND] Réponse reçue:', response.data);
+      
       setUser(response.data);
       localStorage.setItem('velvetUser', JSON.stringify(response.data));
       setShowBecomeSellerModal(false);
       alert('✅ Votre demande a été envoyée à l\'administrateur.');
+      
     } catch (error) {
-      console.error('Erreur:', error);
+      console.error('🔴 [FRONTEND] Erreur complète:', error);
+      console.error('🔴 [FRONTEND] Response data:', error.response?.data);
+      console.error('🔴 [FRONTEND] Status:', error.response?.status);
+      console.error('🔴 [FRONTEND] Message:', error.response?.data?.message);
+      
       alert(error.response?.data?.message || 'Erreur lors de la demande');
     } finally {
       setBecomeSellerLoading(false);
@@ -131,21 +192,15 @@ export default function ClientLayout({ children }) {
           {/* 4. Mes commandes */}
           <MenuItem path="/client/orders" icon="receipt_long" label="Mes commandes" isActive={isActive} />
           
-          {/* 5. Livraison */}
-          <MenuItem path="/client/shipping" icon="local_shipping" label="Livraison" isActive={isActive} />
-          
-          {/* 6. Messagerie */}
+          {/* 5. Messagerie */}
           <MenuItem path="/client/msg" icon="chat" label="Messagerie" isActive={isActive} />
-          
-          {/* 7. Notifications */}
-          <MenuItem path="/client/notifications" icon="notifications" label="Notifications" isActive={isActive} />
 
           {/* Séparateur */}
           <div className="my-3">
             <div className="w-full h-px bg-stone-100"></div>
           </div>
           
-          {/* 8. Devenir vendeur (si client) */}
+          {/* 6. Devenir vendeur (si client) */}
           {user?.role !== 'seller' && user?.role !== 'admin' && (
             <button
               onClick={() => setShowBecomeSellerModal(true)}
@@ -173,7 +228,7 @@ export default function ClientLayout({ children }) {
             <div className="w-full h-px bg-stone-100"></div>
           </div>
           
-          {/* 9. Paramètres */}
+          {/* 7. Paramètres */}
           <MenuItem path="/client/settings" icon="settings" label="Paramètres" isActive={isActive} />
         </nav>
 
@@ -187,7 +242,7 @@ export default function ClientLayout({ children }) {
 
       {/* Main Content */}
       <main className="ml-64 min-h-screen">
-        {/* Top Bar */}
+        {/* Top Bar avec notifications et panier */}
         <div className="bg-white/95 backdrop-blur-sm border-b border-[#e8e3dc] sticky top-0 z-20">
           <div className="px-6 py-3 flex items-center justify-between">
             <div>
@@ -196,9 +251,24 @@ export default function ClientLayout({ children }) {
             </div>
 
             <div className="flex items-center gap-6">
-              {/* Panier dans la top bar */}
-              <Link to="/cart" className="flex items-center gap-2 text-stone-500 hover:text-primary transition">
+              {/* Notifications dans la navbar avec badge */}
+              <Link to="/client/notifications" className="relative flex items-center gap-2 text-stone-500 hover:text-primary transition">
+                <span className="material-symbols-outlined text-xl">notifications</span>
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-2 min-w-[18px] h-[18px] bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center px-1">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
+              </Link>
+
+              {/* Panier dans la top bar avec badge */}
+              <Link to="/cart" className="relative flex items-center gap-2 text-stone-500 hover:text-primary transition">
                 <span className="material-symbols-outlined text-xl">shopping_cart</span>
+                {cartCount > 0 && (
+                  <span className="absolute -top-1 -right-2 min-w-[18px] h-[18px] bg-primary text-white text-[10px] font-bold rounded-full flex items-center justify-center px-1">
+                    {cartCount > 9 ? '9+' : cartCount}
+                  </span>
+                )}
               </Link>
 
               <div className="hidden md:block w-px h-6 bg-[#e8e3dc]"></div>

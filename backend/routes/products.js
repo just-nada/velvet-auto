@@ -60,18 +60,10 @@ router.get('/:id', async (req, res) => {
   try {
     const product = await Product.findById(req.params.id)
       .populate('sellerId', 'name email sellerInfo');
-    
     if (!product) return res.status(404).json({ message: 'Produit non trouvé' });
-    
-    // Increment views
     product.views += 1;
     await product.save();
-    
-    const reviews = await Review.find({ productId: product._id })
-      .populate('userId', 'name avatar')
-      .sort('-createdAt');
-    
-    res.json({ product, reviews });
+    res.json(product); // ← ne renvoie plus qu'un objet produit
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -249,5 +241,7 @@ router.get('/catalog', async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 });
+
+
 
 module.exports = router;

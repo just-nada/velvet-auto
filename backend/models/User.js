@@ -31,7 +31,17 @@ const userSchema = new mongoose.Schema({
     totalEarnings: { type: Number, default: 0 },
     pendingPayout: { type: Number, default: 0 },
     totalSales: { type: Number, default: 0 },
-    totalPayouts: { type: Number, default: 0 }
+    totalPayouts: { type: Number, default: 0 },
+    notificationPrefs: {
+      type: Object,
+      default: {
+        newOrderEmail: true,
+        orderStatusEmail: true,
+        payoutNotification: true,
+        lowStockAlert: true,
+        marketingEmails: false
+      }
+    }
   },
   createdAt: { type: Date, default: Date.now },
   phone: { type: String, default: '' },
@@ -66,7 +76,14 @@ const initAdminSellerInfo = async () => {
       totalEarnings: 0,
       pendingPayout: 0,
       totalSales: 0,
-      totalPayouts: 0
+      totalPayouts: 0,
+      notificationPrefs: {
+        newOrderEmail: true,
+        orderStatusEmail: true,
+        payoutNotification: true,
+        lowStockAlert: true,
+        marketingEmails: false
+      }
     };
     await admin.save();
   }

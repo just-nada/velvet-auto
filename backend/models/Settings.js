@@ -1,14 +1,58 @@
 const mongoose = require('mongoose');
 
-const settingsSchema = new mongoose.Schema({
+const settingSchema = new mongoose.Schema({
   siteName: { type: String, default: 'Velvet Workshop' },
   siteDescription: { type: String, default: 'Plateforme de pièces automobiles d\'exception' },
   contactEmail: { type: String, default: 'contact@velvetworkshop.com' },
   commissionRate: { type: Number, default: 15 },
-  minPayoutAmount: { type: Number, default: 100 },
+  minPayoutAmount: { type: Number, default: 1000 },
   freeShippingThreshold: { type: Number, default: 10000 },
   maintenanceMode: { type: Boolean, default: false },
-  updatedAt: { type: Date, default: Date.now }
-});
+  currency: { type: String, default: 'DA' },
+  dateFormat: { type: String, default: 'dd/mm/yyyy' },
+  timezone: { type: String, default: 'Africa/Algiers' },
+  enableNotifications: { type: Boolean, default: true },
+  enableEmailAlerts: { type: Boolean, default: true },
+  enableSMSAlerts: { type: Boolean, default: false },
+  maxProductImages: { type: Number, default: 10 },
+  autoApproveProducts: { type: Boolean, default: false },
+  productModerationNotes: { type: Boolean, default: true },
+  enableReviews: { type: Boolean, default: true },
+  autoPublishReviews: { type: Boolean, default: false },
+  maxReviewLength: { type: Number, default: 500 },
+  enableWishlist: { type: Boolean, default: true },
+  enableCompare: { type: Boolean, default: true },
+  itemsPerPage: { type: Number, default: 12 },
+  defaultSort: { type: String, default: 'newest' },
+  enableGuestCheckout: { type: Boolean, default: false },
+  requireAccountForCheckout: { type: Boolean, default: true },
+  enableCoupons: { type: Boolean, default: true },
+  enableReferrals: { type: Boolean, default: false },
+  enableAbandonedCartReminders: { type: Boolean, default: true },
+  abandonedCartDelay: { type: Number, default: 60 },
+  enableNewsletter: { type: Boolean, default: true },
+  newsletterFooterText: { type: String, default: 'Recevez nos offres exclusives' },
+  socialFacebook: { type: String, default: '' },
+  socialInstagram: { type: String, default: '' },
+  socialTwitter: { type: String, default: '' },
+  socialYoutube: { type: String, default: '' },
+  googleAnalyticsId: { type: String, default: '' },
+  metaKeywords: { type: String, default: '' },
+  metaDescription: { type: String, default: '' },
+  faviconUrl: { type: String, default: '' },
+  logoUrl: { type: String, default: '' },
+  enableCache: { type: Boolean, default: true },
+  cacheDuration: { type: Number, default: 3600 },
+  backupFrequency: { type: String, default: 'daily' },
+  logLevel: { type: String, default: 'info' },
+  smtpHost: { type: String, default: '' },
+  smtpPort: { type: Number, default: 587 },
+  smtpUser: { type: String, default: '' },
+  smtpPass: { type: String, default: '' },
+  smtpFromEmail: { type: String, default: '' },
+  smtpFromName: { type: String, default: '' },
+  enableSSL: { type: Boolean, default: true },
+  enableTLS: { type: Boolean, default: false }
+}, { timestamps: true });
 
-module.exports = mongoose.model('Settings', settingsSchema);
+module.exports = mongoose.model('Setting', settingSchema);

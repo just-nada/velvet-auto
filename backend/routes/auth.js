@@ -38,45 +38,75 @@ const upload = multer({
   }
 });
 
-// Inscription
+// backend/routes/auth.js - Modifiez la route /register
 router.post('/register', async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const { name, email, password, role, storeName, storeDescription } = req.body;
     
+    // Vérifier si l'utilisateur existe déjà
     const existingUser = await User.findOne({ email });
     if (existingUser) {
       return res.status(400).json({ message: 'Cet email est déjà utilisé' });
     }
     
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const user = new User({ 
-      name, 
-      email, 
+    // Hasher le mot de passe
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
+    
+    // Créer l'utilisateur avec le rôle choisi
+    const userData = {
+      name,
+      email,
       password: hashedPassword,
-      phone: '',
-      avatar: '',
-      address: { street: '', city: '', postalCode: '', country: 'France' }
-    });
+      role: role || 'user',
+      isActive: true
+    };
+    
+    // Si c'est un vendeur, ajouter les infos de boutique
+    if (role === 'seller') {
+      userData.sellerInfo = {
+        storeName: storeName || `${name}'s Shop`,
+        storeDescription: storeDescription || '',
+        isVerified: false,
+        totalEarnings: 0,
+        pendingPayout: 0,
+        totalSales: 0,
+        totalPayouts: 0
+      };
+      // La demande est automatiquement approuvée pour le moment
+      // ou vous pouvez mettre en attente pour approbation admin
+      userData.sellerRequest = {
+        status: 'approved',
+        requestedAt: new Date(),
+        storeName: storeName || `${name}'s Shop`,
+        storeDescription: storeDescription || ''
+      };
+    }
+    
+    const user = new User(userData);
     await user.save();
     
+    // Générer le token
     const token = jwt.sign(
-      { userId: user._id, role: user.role, name: user.name },
-      process.env.JWT_SECRET || 'monsecret123',
+      { userId: user._id, role: user.role },
+      process.env.JWT_SECRET,
       { expiresIn: '7d' }
     );
     
-    // RENVOYER TOUTES LES INFORMATIONS COMPLÈTES
+    // Retourner l'utilisateur sans le mot de passe
+    const userResponse = {
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      avatar: user.avatar,
+      sellerInfo: user.sellerInfo
+    };
+    
     res.status(201).json({
+      success: true,
       token,
-      user: { 
-        id: user._id, 
-        name: user.name, 
-        email: user.email, 
-        role: user.role,
-        phone: user.phone || '',
-        avatar: user.avatar || '',
-        address: user.address || { street: '', city: '', postalCode: '', country: 'France' }
-      }
+      user: userResponse
     });
   } catch (error) {
     console.error('Erreur inscription:', error);
@@ -92,6 +122,12 @@ router.post('/login', async (req, res) => {
     const user = await User.findOne({ email });
     if (!user) {
       return res.status(401).json({ message: 'Email ou mot de passe incorrect' });
+    }
+
+    if (user.isActive === false) {
+      return res.status(403).json({ 
+        message: 'Votre compte a été suspendu par l\'administrateur. Veuillez contacter le support.' 
+      });
     }
     
     const isValid = await bcrypt.compare(password, user.password);

@@ -1,7 +1,8 @@
-// components/CheckoutModal.jsx - Version corrigée
-import { useState } from 'react';
+// components/CheckoutModal.jsx - Version avec centres de livraison et paiement simulé
+import { useState, useEffect } from 'react';
 import api from '../services/api';
-import { wilayas, getCommunesByWilaya, getPostalCodeByCommune } from '../data/algeriaData';
+import { wilayas, getCommunesByWilaya } from '../data/algeriaData';
+import { getCentersByCommune } from '../data/deliveryCenters';
 import ReceiptModal from './ReceiptModal';
 
 export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
@@ -12,17 +13,19 @@ export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
   const [showReceipt, setShowReceipt] = useState(false);
   const [completedOrder, setCompletedOrder] = useState(null);
   
-  // Formulaire adresse
+  // Formulaire adresse (simplifié)
   const [address, setAddress] = useState({
     firstName: '',
     lastName: '',
     phone: '',
-    street: '',
     wilaya: '',
     commune: '',
-    postalCode: '',
   });
   
+  // Centre de livraison sélectionné
+  const [selectedCenter, setSelectedCenter] = useState(null);
+  const [availableCenters, setAvailableCenters] = useState([]);
+  const [loadingCenters, setLoadingCenters] = useState(false);
   const [communes, setCommunes] = useState([]);
   
   // Méthode de paiement
@@ -34,7 +37,20 @@ export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
     cvv: ''
   });
 
-  // Formatage du téléphone algérien
+  // Mettre à jour les centres quand la commune change
+  useEffect(() => {
+    if (address.commune) {
+      setLoadingCenters(true);
+      const centers = getCentersByCommune(address.commune);
+      setAvailableCenters(centers);
+      setSelectedCenter(centers.length > 0 ? centers[0] : null);
+      setLoadingCenters(false);
+    } else {
+      setAvailableCenters([]);
+      setSelectedCenter(null);
+    }
+  }, [address.commune]);
+
   const formatPhoneNumber = (value) => {
     if (value.startsWith('+213')) {
       let cleaned = value.replace(/\D/g, '');
@@ -64,20 +80,15 @@ export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
       const afterCode = cleanPhone.slice(4);
       if (afterCode.length === 9 && /^\d+$/.test(afterCode)) {
         const firstDigit = afterCode[0];
-        if (firstDigit === '5' || firstDigit === '6' || firstDigit === '7') {
-          return true;
-        }
+        if (firstDigit === '5' || firstDigit === '6' || firstDigit === '7') return true;
       }
       return false;
     }
     
     const localPhone = cleanPhone.replace(/\D/g, '');
     if (localPhone.length === 10) {
-      if (localPhone[0] === '0' && (localPhone[1] === '5' || localPhone[1] === '6' || localPhone[1] === '7')) {
-        return true;
-      }
+      if (localPhone[0] === '0' && (localPhone[1] === '5' || localPhone[1] === '6' || localPhone[1] === '7')) return true;
     }
-    
     return false;
   };
 
@@ -88,38 +99,28 @@ export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
   const validations = {
     firstName: {
       regex: /^[A-Za-z\u0600-\u06FF\u00C0-\u00FF\s]{2,50}$/,
-      message: 'Prénom doit contenir 2-50 lettres (alphabétiques uniquement)'
+      message: 'Prénom doit contenir 2-50 lettres'
     },
     lastName: {
       regex: /^[A-Za-z\u0600-\u06FF\u00C0-\u00FF\s]{2,50}$/,
-      message: 'Nom doit contenir 2-50 lettres (alphabétiques uniquement)'
+      message: 'Nom doit contenir 2-50 lettres'
     },
     phone: {
-      message: 'Téléphone invalide. Formats acceptés: 05XXXXXXXX (local) ou +2135XXXXXXXX (international)',
+      message: 'Téléphone invalide (05XXXXXXXX ou +2135XXXXXXXX)',
       validate: validateAlgerianPhone
     },
-    street: {
-      regex: /^.{5,100}$/,
-      message: 'Adresse doit contenir entre 5 et 100 caractères'
-    },
-    wilaya: {
-      required: true,
-      message: 'Veuillez sélectionner une wilaya'
-    },
-    commune: {
-      required: true,
-      message: 'Veuillez sélectionner une commune'
-    }
+    wilaya: { required: true, message: 'Veuillez sélectionner une wilaya' },
+    commune: { required: true, message: 'Veuillez sélectionner une commune' }
   };
 
   const handleWilayaChange = (e) => {
     const wilayaCode = parseInt(e.target.value);
+    const selectedWilaya = wilayas.find(w => w.code === wilayaCode);
     
     setAddress({ 
       ...address, 
-      wilaya: wilayaCode, 
-      commune: '', 
-      postalCode: '' 
+      wilaya: selectedWilaya?.name || '', 
+      commune: '' 
     });
     
     if (wilayaCode) {
@@ -128,38 +129,16 @@ export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
     } else {
       setCommunes([]);
     }
-    
-    if (fieldErrors.wilaya) {
-      setFieldErrors(prev => ({ ...prev, wilaya: null }));
-    }
   };
 
   const handleCommuneChange = (e) => {
     const communeName = e.target.value;
-    const wilayaCode = address.wilaya;
-    
-    const postalCode = getPostalCodeByCommune(wilayaCode, communeName);
-    
-    setAddress({ 
-      ...address, 
-      commune: communeName,
-      postalCode: postalCode || ''
-    });
-    
-    if (fieldErrors.commune) {
-      setFieldErrors(prev => ({ ...prev, commune: null }));
-    }
+    setAddress({ ...address, commune: communeName });
   };
 
   const handleAddressChange = (e) => {
     const { name, value } = e.target;
     setAddress({ ...address, [name]: value });
-    
-    if (fieldErrors[name]) {
-      if (validations[name]?.regex?.test(value)) {
-        setFieldErrors(prev => ({ ...prev, [name]: null }));
-      }
-    }
   };
 
   const handleCardChange = (e) => {
@@ -189,29 +168,24 @@ export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
       errors.firstName = validations.firstName.message;
       isValid = false;
     }
-    
     if (!address.lastName || !validations.lastName.regex.test(address.lastName)) {
       errors.lastName = validations.lastName.message;
       isValid = false;
     }
-    
     if (!address.phone || !validateAlgerianPhone(address.phone)) {
       errors.phone = validations.phone.message;
       isValid = false;
     }
-    
-    if (!address.street || address.street.length < 5) {
-      errors.street = validations.street.message;
-      isValid = false;
-    }
-    
     if (!address.wilaya) {
       errors.wilaya = validations.wilaya.message;
       isValid = false;
     }
-    
     if (!address.commune) {
       errors.commune = validations.commune.message;
+      isValid = false;
+    }
+    if (!selectedCenter) {
+      errors.center = 'Veuillez sélectionner un centre de livraison';
       isValid = false;
     }
     
@@ -250,8 +224,7 @@ export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
           transactionId: 'SIM-' + Date.now() + '-' + Math.random().toString(36).substr(2, 6),
           cardLast4: cardDetails.cardNumber ? cardDetails.cardNumber.slice(-4) : '0000',
           cardBrand: cardDetails.cardNumber?.startsWith('4') ? 'Visa' : 
-                     cardDetails.cardNumber?.startsWith('5') ? 'Mastercard' : 
-                     cardDetails.cardNumber?.startsWith('3') ? 'American Express' : 'Carte bancaire',
+                     cardDetails.cardNumber?.startsWith('5') ? 'Mastercard' : 'Carte bancaire',
           date: new Date().toISOString()
         });
       }, 1500);
@@ -265,92 +238,84 @@ export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
     }
   };
 
-  const handleSubmitPayment = async (e) => {
-    e.preventDefault();
-    if (!validatePayment()) return;
+  // components/CheckoutModal.jsx - Modifiez la fonction handleSubmitPayment
+
+const handleSubmitPayment = async (e) => {
+  e.preventDefault();
+  if (!validatePayment()) return;
+  
+  setLoading(true);
+  
+  try {
+    const paymentResult = await simulatePayment();
     
-    setLoading(true);
-    
-    try {
-      const paymentResult = await simulatePayment();
-      
-      if (!paymentResult.success) {
-        throw new Error('Paiement simulé échoué');
-      }
-      
-      const selectedWilaya = wilayas.find(w => w.code === parseInt(address.wilaya));
-      
-      // CORRECTION: Utiliser la route /orders/create au lieu de /orders
-      const orderPayload = {
-        shippingAddress: {
-          firstName: address.firstName,
-          lastName: address.lastName,
-          phone: normalizePhone(address.phone),
-          street: address.street,
-          wilaya: selectedWilaya?.name || address.wilaya,
-          commune: address.commune,
-          postalCode: address.postalCode || ''
-        },
-        deliveryMethod: 'standard',
-        paymentMethod: paymentMethod,
-        items: cart.items.map(item => ({
-          productId: item.productId,
-          name: item.name,
-          price: item.price,
-          quantity: item.quantity,
-          image: item.image || '',
-          sellerId: item.sellerId,
-          sellerName: item.sellerName
-        })),
-        totalAmount: cart.total
-      };
-      
-      console.log('📦 Envoi commande à /orders/create:', orderPayload);
-      
-      const response = await api.post('/orders/create', orderPayload);
-      
-      console.log('✅ Réponse:', response.data);
-      
-      if (response.data) {
-        const createdOrder = response.data;
-        setCompletedOrder(createdOrder);
-        setOrderData(createdOrder);
-        setStep(3);
-        setShowReceipt(true);
-        
-        // Vider le panier
-        await api.delete('/cart/clear');
-        localStorage.setItem('cartCount', '0');
-        window.dispatchEvent(new Event('cartUpdated'));
-        
-        if (onSuccess) onSuccess(createdOrder);
-      }
-    } catch (error) {
-      console.error('❌ Erreur création commande:', error);
-      console.error('Détails:', error.response?.data);
-      alert('Erreur lors de la création de la commande: ' + (error.response?.data?.message || error.message));
-    } finally {
-      setLoading(false);
+    if (!paymentResult.success) {
+      throw new Error('Paiement simulé échoué');
     }
-  };
+    
+    const orderPayload = {
+      shippingAddress: {
+        firstName: address.firstName,
+        lastName: address.lastName,
+        phone: normalizePhone(address.phone),
+        wilaya: address.wilaya,
+        commune: address.commune,
+        deliveryCenter: selectedCenter.name,
+        deliveryCenterAddress: selectedCenter.address,
+        deliveryCenterPhone: selectedCenter.phone,
+        deliveryCenterLat: selectedCenter.lat,
+        deliveryCenterLng: selectedCenter.lng
+      },
+      deliveryMethod: 'standard',
+      paymentMethod: paymentMethod,
+      paymentStatus: 'paid', // ✅ AJOUTER CE CHAMP
+      items: cart.items.map(item => ({
+        productId: item.productId,
+        name: item.name,
+        price: item.price,
+        quantity: item.quantity,
+        image: item.image || '',
+        sellerId: item.sellerId,
+        sellerName: item.sellerName
+      })),
+      totalAmount: cart.total,
+      paymentDetails: {
+        isSimulated: true,
+        transactionId: paymentResult.transactionId,
+        cardLast4: paymentResult.cardLast4,
+        cardBrand: paymentResult.cardBrand,
+        paymentDate: paymentResult.date
+      }
+    };
+    
+    console.log('📦 Envoi commande:', orderPayload);
+    const response = await api.post('/orders/create', orderPayload);
+    
+    if (response.data) {
+      setCompletedOrder(response.data);
+      setOrderData(response.data);
+      setStep(3);
+      setShowReceipt(true);
+      
+      await api.delete('/cart/clear');
+      localStorage.setItem('cartCount', '0');
+      window.dispatchEvent(new Event('cartUpdated'));
+      
+      if (onSuccess) onSuccess(response.data);
+    }
+  } catch (error) {
+    console.error('❌ Erreur création commande:', error);
+    alert(error.response?.data?.message || 'Erreur lors de la création de la commande');
+  } finally {
+    setLoading(false);
+  }
+};
 
   const handleClose = () => {
     setStep(1);
-    setAddress({
-      firstName: '',
-      lastName: '',
-      phone: '',
-      street: '',
-      wilaya: '',
-      commune: '',
-      postalCode: '',
-    });
-    setCardDetails({
-      cardNumber: '',
-      cardName: '',
-      expiry: '',
-      cvv: ''
-    });
+    setAddress({ firstName: '', lastName: '', phone: '', wilaya: '', commune: '' });
+    setSelectedCenter(null);
+    setCardDetails({ cardNumber: '', cardName: '', expiry: '', cvv: '' });
     setFieldErrors({});
     onClose();
   };
@@ -367,7 +332,7 @@ export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
         <div className="sticky top-0 bg-white border-b border-stone-100 px-6 py-4 flex justify-between items-center">
           <div>
             <h2 className="font-headline text-xl text-primary">
-              {step === 1 && 'Informations de livraison'}
+              {step === 1 && 'Centre de livraison'}
               {step === 2 && 'Paiement sécurisé'}
               {step === 3 && 'Commande confirmée'}
             </h2>
@@ -383,15 +348,17 @@ export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
         </div>
 
         <div className="p-6">
-          {/* Étape 1: Adresse */}
+          {/* Étape 1: Centre de livraison */}
           {step === 1 && (
             <form onSubmit={handleSubmitAddress} className="space-y-5">
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
                 <div className="flex items-start gap-3">
                   <span className="material-symbols-outlined text-amber-600">info</span>
                   <div>
-                    <p className="text-sm font-medium text-amber-800">Mode SIMULATION</p>
-                    <p className="text-xs text-amber-700 mt-1">Ceci est un environnement de démonstration. Aucun paiement réel ne sera effectué.</p>
+                    <p className="text-sm font-medium text-amber-800">Livraison en point relais</p>
+                    <p className="text-xs text-amber-700 mt-1">
+                      Retirez votre commande dans l'un de nos centres certifiés Velvet Auto
+                    </p>
                   </div>
                 </div>
               </div>
@@ -404,14 +371,12 @@ export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
                     name="firstName"
                     value={address.firstName}
                     onChange={handleAddressChange}
-                    className={`w-full bg-stone-50 rounded-lg p-3 border focus:ring-2 focus:ring-primary/40 outline-none transition ${
+                    className={`w-full bg-stone-50 rounded-lg p-3 border focus:ring-2 focus:ring-primary/40 outline-none ${
                       fieldErrors.firstName ? 'border-red-500 bg-red-50' : 'border-stone-200'
                     }`}
                     placeholder="Ex: Mohamed"
                   />
-                  {fieldErrors.firstName && (
-                    <p className="text-red-500 text-xs mt-1">{fieldErrors.firstName}</p>
-                  )}
+                  {fieldErrors.firstName && <p className="text-red-500 text-xs mt-1">{fieldErrors.firstName}</p>}
                 </div>
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-1">Nom *</label>
@@ -420,14 +385,12 @@ export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
                     name="lastName"
                     value={address.lastName}
                     onChange={handleAddressChange}
-                    className={`w-full bg-stone-50 rounded-lg p-3 border focus:ring-2 focus:ring-primary/40 outline-none transition ${
+                    className={`w-full bg-stone-50 rounded-lg p-3 border focus:ring-2 focus:ring-primary/40 outline-none ${
                       fieldErrors.lastName ? 'border-red-500 bg-red-50' : 'border-stone-200'
                     }`}
                     placeholder="Ex: Benali"
                   />
-                  {fieldErrors.lastName && (
-                    <p className="text-red-500 text-xs mt-1">{fieldErrors.lastName}</p>
-                  )}
+                  {fieldErrors.lastName && <p className="text-red-500 text-xs mt-1">{fieldErrors.lastName}</p>}
                 </div>
               </div>
               
@@ -441,101 +404,114 @@ export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
                     const formatted = formatPhoneNumber(e.target.value);
                     handleAddressChange({ target: { name: 'phone', value: formatted } });
                   }}
-                  placeholder="05 XX XX XX XX ou +213 5X XX XX XX"
-                  className={`w-full bg-stone-50 rounded-lg p-3 border focus:ring-2 focus:ring-primary/40 outline-none transition ${
+                  placeholder="05 XX XX XX XX"
+                  className={`w-full bg-stone-50 rounded-lg p-3 border focus:ring-2 focus:ring-primary/40 outline-none ${
                     fieldErrors.phone ? 'border-red-500 bg-red-50' : 'border-stone-200'
                   }`}
                 />
-                {fieldErrors.phone && (
-                  <p className="text-red-500 text-xs mt-1">{fieldErrors.phone}</p>
-                )}
-                <p className="text-[10px] text-stone-400 mt-1">
-                  Formats acceptés: 05XXXXXXXX (local) ou +2135XXXXXXXX (international)
-                </p>
-              </div>
-              
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-1">Adresse *</label>
-                <input
-                  type="text"
-                  name="street"
-                  value={address.street}
-                  onChange={handleAddressChange}
-                  placeholder="Numéro, rue, cité, lotissement..."
-                  className={`w-full bg-stone-50 rounded-lg p-3 border focus:ring-2 focus:ring-primary/40 outline-none transition ${
-                    fieldErrors.street ? 'border-red-500 bg-red-50' : 'border-stone-200'
-                  }`}
-                />
-                {fieldErrors.street && (
-                  <p className="text-red-500 text-xs mt-1">{fieldErrors.street}</p>
-                )}
+                {fieldErrors.phone && <p className="text-red-500 text-xs mt-1">{fieldErrors.phone}</p>}
               </div>
               
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-1">Wilaya *</label>
                   <select
-                    name="wilaya"
                     value={address.wilaya}
                     onChange={handleWilayaChange}
-                    className={`w-full bg-stone-50 rounded-lg p-3 border focus:ring-2 focus:ring-primary/40 outline-none transition ${
+                    className={`w-full bg-stone-50 rounded-lg p-3 border focus:ring-2 focus:ring-primary/40 outline-none ${
                       fieldErrors.wilaya ? 'border-red-500 bg-red-50' : 'border-stone-200'
                     }`}
                   >
                     <option value="">Sélectionnez une wilaya</option>
-                    {wilayas.map(w => (
-                      <option key={w.code} value={w.code}>{w.name}</option>
-                    ))}
+                    {wilayas.map(w => <option key={w.code} value={w.code}>{w.name}</option>)}
                   </select>
-                  {fieldErrors.wilaya && (
-                    <p className="text-red-500 text-xs mt-1">{fieldErrors.wilaya}</p>
-                  )}
+                  {fieldErrors.wilaya && <p className="text-red-500 text-xs mt-1">{fieldErrors.wilaya}</p>}
                 </div>
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-1">Commune *</label>
                   <select
-                    name="commune"
                     value={address.commune}
                     onChange={handleCommuneChange}
                     disabled={!address.wilaya}
-                    className={`w-full bg-stone-50 rounded-lg p-3 border focus:ring-2 focus:ring-primary/40 outline-none transition ${
+                    className={`w-full bg-stone-50 rounded-lg p-3 border focus:ring-2 focus:ring-primary/40 outline-none ${
                       fieldErrors.commune ? 'border-red-500 bg-red-50' : 'border-stone-200'
                     } ${!address.wilaya ? 'opacity-50 cursor-not-allowed' : ''}`}
                   >
                     <option value="">Sélectionnez une commune</option>
-                    {communes.map(c => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
+                    {communes.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
-                  {fieldErrors.commune && (
-                    <p className="text-red-500 text-xs mt-1">{fieldErrors.commune}</p>
-                  )}
+                  {fieldErrors.commune && <p className="text-red-500 text-xs mt-1">{fieldErrors.commune}</p>}
                 </div>
               </div>
-              
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-1">Code postal</label>
-                <input
-                  type="text"
-                  name="postalCode"
-                  value={address.postalCode}
-                  readOnly
-                  className="w-full bg-stone-100 rounded-lg p-3 border border-stone-200 text-stone-500 cursor-not-allowed"
-                  placeholder="Rempli automatiquement"
-                />
-                <p className="text-[10px] text-stone-400 mt-1">Le code postal est automatique selon la commune sélectionnée</p>
-              </div>
+
+              {/* Centres de livraison disponibles */}
+              {address.commune && (
+                <div className="space-y-3">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-stone-500">
+                    Centre de livraison *
+                  </label>
+                  {loadingCenters ? (
+                    <div className="bg-stone-50 rounded-xl p-4 text-center">
+                      <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-primary mx-auto"></div>
+                      <p className="text-xs text-stone-500 mt-2">Chargement des centres...</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {availableCenters.map((center) => (
+                        <label
+                          key={center.id}
+                          className={`flex items-start p-4 rounded-xl border-2 cursor-pointer transition ${
+                            selectedCenter?.id === center.id
+                              ? 'border-primary bg-primary/5'
+                              : 'border-stone-200 hover:border-primary/30'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="deliveryCenter"
+                            checked={selectedCenter?.id === center.id}
+                            onChange={() => setSelectedCenter(center)}
+                            className="mt-1 mr-3"
+                          />
+                          <div className="flex-1">
+                            <div className="flex justify-between items-start">
+                              <p className="font-medium text-primary">{center.name}</p>
+                              <span className="text-xs text-green-600 bg-green-50 px-2 py-0.5 rounded-full">
+                                Certifié
+                              </span>
+                            </div>
+                            <p className="text-sm text-stone-500 mt-1">{center.address}</p>
+                            <p className="text-xs text-stone-400 mt-1">📞 {center.phone}</p>
+                          </div>
+                        </label>
+                      ))}
+                      {availableCenters.length === 0 && (
+                        <div className="bg-red-50 rounded-xl p-4 text-center">
+                          <p className="text-sm text-red-600">
+                            Aucun centre de livraison disponible dans cette commune
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {fieldErrors.center && <p className="text-red-500 text-xs mt-1">{fieldErrors.center}</p>}
+                  <p className="text-[10px] text-stone-400 mt-2">
+                    ⚡ Retrait dans les centres certifiés Velvet Auto
+                  </p>
+                </div>
+              )}
               
               <button
                 type="submit"
-                className="w-full bg-primary text-white py-3 rounded-xl font-bold hover:bg-primary/90 transition"
+                disabled={!address.commune || availableCenters.length === 0}
+                className="w-full bg-primary text-white py-3 rounded-xl font-bold hover:bg-primary/90 transition disabled:opacity-50"
               >
                 Continuer vers le paiement
               </button>
             </form>
           )}
 
-          {/* Étape 2: Paiement */}
+          {/* Étape 2: Paiement avec simulation */}
           {step === 2 && (
             <form onSubmit={handleSubmitPayment} className="space-y-5">
               <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
@@ -736,25 +712,23 @@ export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-stone-500">Adresse de livraison</span>
-                  <span className="text-right text-sm">
-                    {address.firstName} {address.lastName}<br />
-                    {address.street}<br />
-                    {address.commune}, {wilayas.find(w => w.code === parseInt(address.wilaya))?.name}<br />
-                    {address.postalCode && `Code postal: ${address.postalCode}`}
-                  </span>
+                  <span className="text-stone-500">Centre de retrait</span>
+                  <span className="font-medium text-primary">{selectedCenter?.name}</span>
+                </div>
+                <div className="mt-2 pt-2 border-t">
+                  <p className="text-xs text-stone-500">{selectedCenter?.address}</p>
+                  <p className="text-xs text-stone-500">📞 {selectedCenter?.phone}</p>
                 </div>
               </div>
               
               <div className="bg-amber-50 rounded-xl p-4">
-                <p className="text-sm text-amber-700">📧 Un email de confirmation a été envoyé à votre adresse</p>
+                <p className="text-sm text-amber-700">
+                  📦 Votre commande sera disponible au centre de retrait sous 24-48h
+                </p>
               </div>
               
               <div className="flex gap-3">
-                <button
-                  onClick={handleClose}
-                  className="flex-1 py-3 border border-primary text-primary rounded-xl font-medium hover:bg-primary/5 transition"
-                >
+                <button onClick={handleClose} className="flex-1 py-3 border border-primary text-primary rounded-xl font-medium hover:bg-primary/5 transition">
                   Fermer
                 </button>
                 <button
@@ -772,13 +746,8 @@ export default function CheckoutModal({ isOpen, onClose, cart, onSuccess }) {
         </div>
       </div>
 
-      {/* Modal Reçu */}
       {showReceipt && completedOrder && (
-        <ReceiptModal
-          isOpen={showReceipt}
-          onClose={() => setShowReceipt(false)}
-          order={completedOrder}
-        />
+        <ReceiptModal isOpen={showReceipt} onClose={() => setShowReceipt(false)} order={completedOrder} />
       )}
     </div>
   );

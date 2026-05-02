@@ -178,7 +178,8 @@ export default function AdminLayout({ children }) {
               <MenuItem path="/admin/categories" icon="category" label="Catégories" isActive={isActive} />
               <MenuItem path="/admin/orders" icon="local_shipping" label="Commandes" isActive={isActive} />
               <MenuItem path="/admin/users" icon="people" label="Utilisateurs" isActive={isActive} />
-              <MenuItem path="/admin/sellers" icon="storefront" label="Vendeurs" isActive={isActive} />
+              {/* Remplacement de Vendeurs par Vendeurs & Paiements (fusion) */}
+              <MenuItem path="/admin/sellers-payouts" icon="storefront" label="Vendeurs & Paiements" isActive={isActive} />
             </div>
           )}
 
@@ -193,7 +194,7 @@ export default function AdminLayout({ children }) {
           <SectionDivider label="FINANCES" section="finance" isOpen={openSections.finance} onToggle={toggleSection} />
           {openSections.finance && (
             <div className="space-y-0.5 pl-2">
-              <MenuItem path="/admin/payouts" icon="payments" label="Paiements Vendeurs" isActive={isActive} />
+              {/* Entrée "Paiements Vendeurs" supprimée car intégrée à Vendeurs & Paiements */}
               <MenuItem path="/admin/reports" icon="analytics" label="Rapports" isActive={isActive} />
             </div>
           )}

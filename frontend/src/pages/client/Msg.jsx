@@ -1,4 +1,4 @@
-// pages/client/Msg.jsx - VERSION COMPLÈTE CORRIGÉE AVEC IA
+// pages/client/Msg.jsx - VERSION FINALE CORRIGÉE
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import ClientLayout from './ClientLayout';
@@ -9,6 +9,7 @@ export default function Msg() {
   const navigate = useNavigate();
   const location = useLocation();
   const messagesEndRef = useRef(null);
+  const messagesContainerRef = useRef(null);
   const isSendingRef = useRef(false);
   const [user, setUser] = useState(null);
   const [conversations, setConversations] = useState([]);
@@ -25,12 +26,24 @@ export default function Msg() {
   const [products, setProducts] = useState([]);
   const [sellers, setSellers] = useState([]);
   const [showSellersList, setShowSellersList] = useState(false);
+  const [userScrolled, setUserScrolled] = useState(false);
+  const [isInitialized, setIsInitialized] = useState(false);
+  // Ajoutez dans les useState du composant Msg
+const [initialMessageSent, setInitialMessageSent] = useState(false);
 
   const fileInputRef = useRef(null);
   const inputRef = useRef(null);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleScroll = () => {
+    if (messagesContainerRef.current) {
+      const { scrollTop, scrollHeight, clientHeight } = messagesContainerRef.current;
+      const isAtBottom = scrollHeight - scrollTop - clientHeight < 50;
+      setUserScrolled(!isAtBottom);
+    }
   };
 
   const formatDate = (date) => {
@@ -79,56 +92,54 @@ export default function Msg() {
       const response = await api.get(`/conversations/${conversationId}/messages`);
       const messagesData = response.data || [];
       setMessages(messagesData);
-      setTimeout(() => scrollToBottom(), 100);
+      if (!userScrolled) {
+        setTimeout(() => scrollToBottom(), 100);
+      }
     } catch (err) {
       console.error('Erreur chargement messages:', err);
     }
-  }, []);
+  }, [userScrolled]);
 
-  const fetchUserAndConversations = useCallback(async () => {
-    try {
-      const [userRes, conversationsRes] = await Promise.all([
-        api.get('/auth/me'),
-        api.get('/conversations')
-      ]);
-      
-      setUser(userRes.data);
-      
-      let convs = conversationsRes.data || [];
-      
-      // Vérifier si la conversation IA existe
-      const hasAIConv = convs.some(c => c.isAI === true || c.type === 'ai');
-      if (!hasAIConv) {
-        // Ajouter la conversation IA par défaut
-        convs = [{
-          _id: 'ai-concierge',
-          name: 'Concierge IA',
-          isAI: true,
-          type: 'ai',
-          lastMessage: 'Posez-moi vos questions sur les pièces automobiles',
-          lastMessageTime: new Date(),
-          unreadCount: 0
-        }, ...convs];
+  const fetchUserAndConversations = useCallback(async (preserveActiveId = null) => {
+  try {
+    const [userRes, conversationsRes] = await Promise.all([
+      api.get('/auth/me'),
+      api.get('/conversations')
+    ]);
+    
+    setUser(userRes.data);
+    
+    let convs = conversationsRes.data || [];
+    
+    // L'avatar est déjà formaté par le backend
+    setConversations(convs);
+    
+    if (preserveActiveId) {
+      const preservedConv = convs.find(c => c._id === preserveActiveId);
+      if (preservedConv) {
+        setActiveConversation(preservedConv);
+        await fetchMessages(preservedConv._id);
+        return;
       }
-      
-      setConversations(convs);
-      
-      if (convs && convs.length > 0) {
-        const firstConv = convs[0];
-        setActiveConversation(firstConv);
-        if (!firstConv.isAI && firstConv._id !== 'ai-concierge') {
-          await fetchMessages(firstConv._id);
-        } else {
-          setMessages([]);
-        }
-      }
-    } catch (err) {
-      console.error('Erreur chargement:', err);
-      setError(err.response?.data?.message || err.message);
-    } finally {
-      setLoading(false);
     }
-  }, [fetchMessages]);
+    
+    if (!activeConversation && convs.length > 0) {
+      const firstNonAI = convs.find(c => !c.isAI && c._id !== 'ai-concierge');
+      const convToSelect = firstNonAI || convs[0];
+      setActiveConversation(convToSelect);
+      if (!convToSelect.isAI && convToSelect._id !== 'ai-concierge') {
+        await fetchMessages(convToSelect._id);
+      } else {
+        setMessages([]);
+      }
+    }
+  } catch (err) {
+    console.error('Erreur chargement:', err);
+    setError(err.response?.data?.message || err.message);
+  } finally {
+    setLoading(false);
+  }
+}, [fetchMessages, activeConversation]);
 
   const fetchProducts = useCallback(async () => {
     try {
@@ -157,7 +168,7 @@ export default function Msg() {
     fetchUserAndConversations();
     fetchProducts();
     fetchSellers();
-  }, [navigate, fetchUserAndConversations, fetchProducts, fetchSellers]);
+  }, [navigate]);
 
   useEffect(() => {
     if (user?._id) {
@@ -169,7 +180,7 @@ export default function Msg() {
         if (activeConversation?._id === data.conversationId) {
           fetchMessages(activeConversation._id);
         } else {
-          fetchUserAndConversations();
+          fetchUserAndConversations(activeConversation?._id);
         }
       });
       
@@ -179,192 +190,293 @@ export default function Msg() {
     }
   }, [user?._id, activeConversation, fetchMessages, fetchUserAndConversations]);
 
-  useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const sellerId = params.get('seller');
+  // Dans Msg.jsx, modifiez le useEffect qui gère les paramètres URL :
+
+useEffect(() => {
+  const params = new URLSearchParams(location.search);
+  const sellerId = params.get('seller');
+  const convId = params.get('conv');
+  const productId = params.get('product');
+  const productName = params.get('productName');
+  
+  console.log('🔵 [MSG] Paramètres URL - sellerId:', sellerId, 'convId:', convId, 'productId:', productId, 'productName:', productName);
+  
+  const initFromUrl = async () => {
+    if (convId && conversations.length > 0) {
+      const conv = conversations.find(c => c._id === convId);
+      if (conv && conv._id !== 'ai-concierge') {
+        console.log('🔵 [MSG] Conversation trouvée par ID:', conv._id);
+        setActiveConversation(conv);
+        await fetchMessages(conv._id);
+        return;
+      }
+    }
     
     if (sellerId && conversations.length > 0 && !activeConversation) {
-      const existingConv = conversations.find(c => c.userId === sellerId);
-      if (existingConv && existingConv._id !== 'ai-concierge') {
-        setActiveConversation(existingConv);
-        fetchMessages(existingConv._id);
-      } else {
-        startConversationWithSeller(sellerId);
-      }
-    }
-  }, [location.search, conversations, activeConversation]);
-
-  const startConversationWithSeller = async (sellerId, initialMessage = '') => {
-    const finalSellerId = typeof sellerId === 'object' ? (sellerId._id || sellerId.id) : sellerId;
-    
-    if (!finalSellerId) {
-      showToast('ID vendeur invalide', 'error');
-      return;
-    }
-    
-    const existingConv = conversations.find(c => c.userId === finalSellerId || c.sellerId === finalSellerId);
-    if (existingConv && existingConv._id !== 'ai-concierge') {
-      setActiveConversation(existingConv);
-      await fetchMessages(existingConv._id);
-      setShowSellersList(false);
-      return;
-    }
-    
-    try {
-      const response = await api.post('/conversations/start', { 
-        targetUserId: finalSellerId, 
-        initialMessage 
+      const existingConv = conversations.find(c => {
+        if (c.isAI) return false;
+        if (c.otherUserId === sellerId) return true;
+        if (c.participants && c.participants.some(p => p.userId === sellerId)) return true;
+        return false;
       });
       
-      const newConversation = response.data;
-      const formattedConv = {
-        _id: newConversation._id,
-        name: newConversation.participants.find(p => p.userId !== user?._id)?.name || 'Vendeur',
-        isAI: false,
-        type: 'direct',
-        lastMessage: initialMessage || 'Nouvelle conversation',
-        lastMessageTime: new Date(),
-        unreadCount: 0
-      };
-      
-      setConversations(prev => [formattedConv, ...prev]);
-      setActiveConversation(formattedConv);
-      
-      if (initialMessage) {
-        setMessages([{ 
-          content: initialMessage, 
-          senderId: user?._id,
-          senderName: user?.name,
-          senderRole: user?.role,
-          timestamp: new Date() 
-        }]);
+      if (existingConv && existingConv._id !== 'ai-concierge') {
+        console.log('🔵 [MSG] Conversation existante trouvée:', existingConv._id);
+        setActiveConversation(existingConv);
+        await fetchMessages(existingConv._id);
+        
+        // Si un produit est spécifié, envoyer un message automatique
+        if (productId && productName && !initialMessageSent) {
+          setInitialMessageSent(true);
+          setTimeout(() => {
+            sendMessage(`Bonjour, je souhaite des informations sur le produit : ${decodeURIComponent(productName)}`);
+          }, 1000);
+        }
       } else {
-        await fetchMessages(newConversation._id);
+        console.log('🔵 [MSG] Aucune conversation existante, création...');
+        // Passer le produit à la création de conversation
+        await startConversationWithSeller(sellerId, productId, productName);
       }
-      
-      setShowSellersList(false);
-    } catch (err) {
-      console.error('Erreur création conversation:', err);
-      showToast('Erreur lors de la création de la conversation', 'error');
     }
   };
+  
+  if (conversations.length > 0 && !isInitialized) {
+    initFromUrl();
+    setIsInitialized(true);
+  }
+}, [location.search, conversations, activeConversation, isInitialized]);
 
-  const sendMessage = async (messageContent = null, type = 'text', productData = null) => {
-  if (isSendingRef.current) return;
+  // Dans Msg.jsx, modifie la fonction startConversationWithSeller
+
+// Modifiez startConversationWithSeller pour accepter productId et productName
+const startConversationWithSeller = async (sellerId, productId = null, productName = null) => {
+  const finalSellerId = typeof sellerId === 'object' ? (sellerId._id || sellerId.id) : sellerId;
   
-  const contentToSend = messageContent || inputMessage;
-  if ((!contentToSend.trim() && type === 'text')) return;
+  console.log('🔵 [START] Tentative de création conversation avec vendeur:', finalSellerId);
   
-  isSendingRef.current = true;
+  if (!finalSellerId) {
+    showToast('ID vendeur invalide', 'error');
+    return;
+  }
+  
+  // Vérifier les conversations existantes
+  const existingConv = conversations.find(c => {
+    if (c.isAI) return false;
+    if (c.otherUserId === finalSellerId) return true;
+    if (c.participants) {
+      return c.participants.some(p => p.userId === finalSellerId);
+    }
+    return false;
+  });
+  
+  if (existingConv && existingConv._id !== 'ai-concierge') {
+    console.log('🔵 [START] Conversation existante trouvée:', existingConv._id);
+    setActiveConversation(existingConv);
+    await fetchMessages(existingConv._id);
+    setShowSellersList(false);
+    
+    // Envoyer message automatique sur le produit
+    if (productId && productName && !initialMessageSent) {
+      setInitialMessageSent(true);
+      setTimeout(() => {
+        sendMessage(`Bonjour, je souhaite des informations sur le produit : ${decodeURIComponent(productName)}`);
+      }, 1000);
+    }
+    return;
+  }
   
   try {
-    // Conversation IA
-    if (activeConversation?.isAI || activeConversation?._id === 'ai-concierge') {
+    console.log('🔵 [START] Création nouvelle conversation...');
+    
+    // Créer un message initial si un produit est spécifié
+    let initialMessage = '';
+    if (productId && productName) {
+      initialMessage = `Bonjour, je souhaite des informations sur le produit : ${decodeURIComponent(productName)}`;
+    }
+    
+    const response = await api.post('/conversations/start', { 
+      targetUserId: finalSellerId, 
+      initialMessage 
+    });
+    
+    console.log('🔵 [START] Réponse création:', response.data);
+    const newConversation = response.data;
+    
+    // Récupérer les infos du vendeur
+    let sellerInfo = null;
+    try {
+      const sellersRes = await api.get('/conversations/sellers');
+      sellerInfo = sellersRes.data.find(s => s._id === finalSellerId);
+    } catch (err) {
+      console.error('Erreur récupération infos vendeur:', err);
+    }
+    
+    let avatarUrl = sellerInfo?.avatar;
+    if (avatarUrl && !avatarUrl.startsWith('http') && !avatarUrl.startsWith('data:')) {
+      if (avatarUrl.startsWith('/uploads/')) {
+        avatarUrl = `http://localhost:5000${avatarUrl}`;
+      } else {
+        avatarUrl = `http://localhost:5000/uploads/avatars/${avatarUrl}`;
+      }
+    }
+    
+    const formattedConv = {
+      _id: newConversation._id,
+      name: sellerInfo?.name || newConversation.participants?.find(p => p.userId !== user?._id)?.name || 'Vendeur',
+      userAvatar: avatarUrl,
+      userRole: sellerInfo?.role || 'seller',
+      otherUserId: finalSellerId,
+      userId: finalSellerId,
+      isAI: false,
+      type: 'direct',
+      lastMessage: initialMessage || 'Nouvelle conversation',
+      lastMessageTime: new Date(),
+      unreadCount: 0
+    };
+    
+    console.log('🔵 [START] Conversation formatée:', formattedConv);
+    setConversations(prev => [formattedConv, ...prev]);
+    setActiveConversation(formattedConv);
+    setShowSellersList(false);
+    
+    if (initialMessage) {
+      // Afficher le message initial
+      setMessages([{ 
+        content: initialMessage, 
+        senderId: user?._id,
+        senderName: user?.name,
+        senderRole: user?.role,
+        timestamp: new Date() 
+      }]);
+      setInitialMessageSent(true);
+    } else {
+      await fetchMessages(newConversation._id);
+    }
+    
+    showToast('Conversation créée avec succès', 'success');
+  } catch (err) {
+    console.error('🔴 [START] Erreur création conversation:', err);
+    showToast(err.response?.data?.message || 'Erreur lors de la création de la conversation', 'error');
+  }
+};
+
+  const sendMessage = async (messageContent = null, type = 'text', productData = null) => {
+    if (isSendingRef.current) return;
+    
+    const contentToSend = messageContent || inputMessage;
+    if ((!contentToSend.trim() && type === 'text')) return;
+    
+    isSendingRef.current = true;
+    
+    try {
+      // Conversation IA
+      if (activeConversation?.isAI || activeConversation?._id === 'ai-concierge') {
+        setSending(true);
+        
+        const userMessageId = Date.now();
+        const userMessage = {
+          _id: userMessageId,
+          content: contentToSend,
+          senderId: user?._id,
+          senderName: user?.name,
+          senderRole: 'user',
+          timestamp: new Date(),
+          type: 'text'
+        };
+        
+        setMessages(prev => [...prev, userMessage]);
+        setInputMessage('');
+        if (!userScrolled) scrollToBottom();
+        
+        try {
+          const response = await api.post('/conversations/ai/ask', {
+            question: contentToSend
+          });
+          
+          const aiMessage = {
+            _id: Date.now() + 1,
+            content: response.data.response,
+            senderId: null,
+            senderName: 'Concierge IA',
+            senderRole: 'ai',
+            timestamp: new Date(),
+            suggestions: response.data.suggestions || [],
+            recommendedProducts: response.data.recommendedProducts || []
+          };
+          
+          setMessages(prev => [...prev, aiMessage]);
+          if (!userScrolled) scrollToBottom();
+          
+        } catch (err) {
+          console.error('Erreur IA:', err);
+          setMessages(prev => prev.filter(m => m._id !== userMessageId));
+          showToast('Erreur lors de l\'envoi à l\'IA', 'error');
+        } finally {
+          setSending(false);
+          isSendingRef.current = false;
+        }
+        return;
+      }
+      
+      // Conversation humaine
+      if (!activeConversation?._id || activeConversation._id === 'ai-concierge') {
+        showToast('Conversation invalide', 'error');
+        return;
+      }
+      
       setSending(true);
       
-      const userMessageId = Date.now();
+      const tempId = Date.now();
       const userMessage = {
-        _id: userMessageId,
+        _id: tempId,
         content: contentToSend,
         senderId: user?._id,
         senderName: user?.name,
-        senderRole: 'user',
+        senderRole: user?.role,
         timestamp: new Date(),
-        type: 'text'
+        type: type,
       };
+      
+      if (type === 'product' && productData) {
+        userMessage.productId = productData._id;
+        userMessage.productName = productData.name;
+        userMessage.productPrice = productData.price;
+        userMessage.productImage = productData.images?.[0];
+      }
+      if (type === 'image') {
+        userMessage.imageUrl = contentToSend;
+      }
       
       setMessages(prev => [...prev, userMessage]);
       setInputMessage('');
-      scrollToBottom();
+      if (!userScrolled) scrollToBottom();
       
       try {
-        const response = await api.post('/conversations/ai/ask', {
-          question: contentToSend
+        await api.post(`/conversations/${activeConversation._id}/send`, {
+          content: contentToSend,
+          type: type,
+          imageUrl: type === 'image' ? contentToSend : null,
+          productId: type === 'product' ? productData?._id : null,
+          productName: type === 'product' ? productData?.name : null,
+          productPrice: type === 'product' ? productData?.price : null
         });
         
-        const aiMessage = {
-          _id: Date.now() + 1,
-          content: response.data.response,
-          senderId: null,
-          senderName: 'Concierge IA',
-          senderRole: 'ai',
-          timestamp: new Date(),
-          suggestions: response.data.suggestions || [],
-          recommendedProducts: response.data.recommendedProducts || []
-        };
-        
-        setMessages(prev => [...prev, aiMessage]);
-        scrollToBottom();
-        
+        await fetchMessages(activeConversation._id);
+        fetchUserAndConversations(activeConversation._id);
       } catch (err) {
-        console.error('Erreur IA:', err);
-        setMessages(prev => prev.filter(m => m._id !== userMessageId));
-        showToast('Erreur lors de l\'envoi à l\'IA', 'error');
+        console.error('Erreur envoi message:', err);
+        setMessages(prev => prev.filter(m => m._id !== tempId));
+        showToast('Erreur lors de l\'envoi du message', 'error');
       } finally {
         setSending(false);
+        setShowProductSearch(false);
+        setProductSearchTerm('');
         isSendingRef.current = false;
       }
-      return;
-    }
-    
-    // Conversation humaine
-    if (!activeConversation?._id || activeConversation._id === 'ai-concierge') {
-      showToast('Conversation invalide', 'error');
-      return;
-    }
-    
-    setSending(true);
-    
-    const tempId = Date.now();
-    const userMessage = {
-      _id: tempId,
-      content: contentToSend,
-      senderId: user?._id,
-      senderName: user?.name,
-      senderRole: user?.role,
-      timestamp: new Date(),
-      type: type,
-    };
-    
-    if (type === 'product' && productData) {
-      userMessage.productId = productData._id;
-      userMessage.productName = productData.name;
-      userMessage.productPrice = productData.price;
-      userMessage.productImage = productData.images?.[0];
-    }
-    if (type === 'image') {
-      userMessage.imageUrl = contentToSend;
-    }
-    
-    setMessages(prev => [...prev, userMessage]);
-    setInputMessage('');
-    scrollToBottom();
-    
-    try {
-      await api.post(`/conversations/${activeConversation._id}/send`, {
-        content: contentToSend,
-        type: type,
-        imageUrl: type === 'image' ? contentToSend : null,
-        productId: type === 'product' ? productData?._id : null,
-        productName: type === 'product' ? productData?.name : null,
-        productPrice: type === 'product' ? productData?.price : null
-      });
-      
-      await fetchMessages(activeConversation._id);
-    } catch (err) {
-      console.error('Erreur envoi message:', err);
-      setMessages(prev => prev.filter(m => m._id !== tempId));
-      showToast('Erreur lors de l\'envoi du message', 'error');
     } finally {
-      setSending(false);
-      setShowProductSearch(false);
-      setProductSearchTerm('');
       isSendingRef.current = false;
     }
-  } finally {
-    isSendingRef.current = false;
-  }
-};
+  };
 
   const handleImageUpload = async (e) => {
     const file = e.target.files[0];
@@ -609,14 +721,19 @@ export default function Msg() {
                   <div>
                     <h2 className="font-headline font-bold text-primary">{activeConversation.name}</h2>
                     <p className="text-xs text-stone-500">
-                      {activeConversation.isAI ? 'Assistant virtuel intelligent' : (activeConversation.userRole === 'admin' ? 'Administrateur' : 'Vendeur partenaire')}
-                      {activeConversation.isAI && <span className="text-emerald-500 ml-2">● En ligne</span>}
+                      {activeConversation.isAI ? 'Assistant virtuel intelligent' : 
+                       activeConversation.userRole === 'admin' ? 'Administrateur' : 
+                       activeConversation.userRole === 'seller' ? 'Vendeur partenaire' : 'Client'}
                     </p>
                   </div>
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-stone-50/30">
+              <div 
+                ref={messagesContainerRef}
+                onScroll={handleScroll}
+                className="flex-1 overflow-y-auto p-4 space-y-3 bg-stone-50/30"
+              >
                 {messages.length === 0 ? (
                   <div className="flex flex-col items-center justify-center h-full text-center">
                     <div className="w-16 h-16 rounded-full bg-stone-100 flex items-center justify-center mb-3">
@@ -677,7 +794,6 @@ export default function Msg() {
                                 ? 'bg-primary text-white rounded-br-none shadow-md'
                                 : 'bg-white text-stone-700 rounded-bl-none shadow-sm border border-stone-100'
                             }`}>
-                              {/* Afficher l'image si présente */}
                               {msg.imageUrl && (
                                 <div className="mb-2">
                                   <img 
@@ -689,7 +805,6 @@ export default function Msg() {
                                 </div>
                               )}
                               
-                              {/* Afficher le produit si présent */}
                               {msg.productId && (
                                 <div className="mb-2 p-2 bg-stone-100 rounded-lg">
                                   <div className="flex items-center gap-2">
@@ -708,7 +823,6 @@ export default function Msg() {
                                 </div>
                               )}
                               
-                              {/* Produits recommandés (IA) */}
                               {hasProducts && (
                                 <div className="mt-3 pt-2 border-t border-stone-100">
                                   <p className="text-xs font-medium mb-2">✨ Produits recommandés :</p>
@@ -733,7 +847,6 @@ export default function Msg() {
                                 </div>
                               )}
                               
-                              {/* Suggestions (IA) */}
                               {hasSuggestions && (
                                 <div className="mt-3 pt-2 border-t border-stone-100">
                                   <div className="flex flex-wrap gap-2">
@@ -750,12 +863,10 @@ export default function Msg() {
                                 </div>
                               )}
                               
-                              {/* Texte normal */}
                               {msg.content && !msg.content.startsWith('📷') && !msg.content.startsWith('📦') && (
                                 <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
                               )}
                               
-                              {/* Indicateur pour les images sans texte */}
                               {msg.type === 'image' && (!msg.content || msg.content === '📷 Image partagée') && (
                                 <p className="text-sm opacity-75">📷 Image partagée</p>
                               )}

@@ -1,3 +1,4 @@
+// pages/admin/AdminMessages.jsx
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminLayout from './AdminLayout';
@@ -22,8 +23,8 @@ export default function AdminMessages() {
   const [sending, setSending] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [showProductSearch, setShowProductSearch] = useState(false);
-  const [productSearchTerm, setProductSearchTerm] = useState('');
   const [products, setProducts] = useState([]);
+  const [productSearchTerm, setProductSearchTerm] = useState('');
   const fileInputRef = useRef(null);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
@@ -31,6 +32,7 @@ export default function AdminMessages() {
   const adminUser = JSON.parse(localStorage.getItem('velvetUser') || '{}');
   const adminId = adminUser._id;
 
+  // Helper : URL de l'avatar
   const getAvatarUrl = (avatarPath) => {
     if (!avatarPath) return null;
     if (avatarPath.startsWith('http')) return avatarPath;
@@ -49,7 +51,6 @@ export default function AdminMessages() {
     const now = new Date();
     const diff = now - d;
     const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-    
     if (days === 0) return "Aujourd'hui";
     if (days === 1) return "Hier";
     if (days < 7) return `Il y a ${days} jours`;
@@ -68,41 +69,37 @@ export default function AdminMessages() {
     return `http://localhost:5000/uploads/messages/${imagePath}`;
   };
 
+  // ---------- API Calls ----------
   const fetchConversations = useCallback(async () => {
     try {
-      console.log('🟢 [ADMIN] Appel API /chat/admin/conversations');
-      const response = await api.get('/chat/admin/conversations');
-      console.log('🟢 [ADMIN] Réponse reçue:', response.data);
+      const response = await api.get('/admin/messaging/conversations');
       setConversations(response.data);
       const totalUnread = response.data.reduce((sum, conv) => sum + (conv.unreadCount || 0), 0);
       setUnreadCount(totalUnread);
     } catch (error) {
-      console.error('❌ Erreur chargement conversations:', error);
+      console.error('Erreur chargement conversations:', error);
     }
   }, []);
 
-  const fetchMessages = useCallback(async (conversationId) => {
+  const fetchMessages = useCallback(async (userId) => {
+    if (!userId) return;
     try {
-      console.log(`🟢 [ADMIN] Appel API /chat/admin/conversations/${conversationId}/messages`);
-      const response = await api.get(`/chat/admin/conversations/${conversationId}/messages`);
-      console.log(`🟢 [ADMIN] ${response.data.length} messages reçus`);
+      const response = await api.get(`/admin/messaging/conversations/${userId}/messages`);
       setMessages(response.data);
       setTimeout(() => scrollToBottom(), 100);
     } catch (error) {
-      console.error('❌ Erreur chargement messages:', error);
+      console.error('Erreur chargement messages:', error);
     }
   }, []);
 
   const fetchAllUsers = useCallback(async () => {
     try {
-      console.log('🟢 [ADMIN] Appel API /admin/all-users');
       const response = await api.get('/admin/all-users');
-      console.log('🟢 [ADMIN] Utilisateurs reçus:', response.data);
       const currentUser = JSON.parse(localStorage.getItem('velvetUser') || '{}');
       const filteredUsers = response.data.filter(user => user._id !== currentUser._id);
       setAllUsers(filteredUsers);
     } catch (error) {
-      console.error('❌ Erreur chargement utilisateurs:', error);
+      console.error('Erreur chargement utilisateurs:', error);
     } finally {
       setLoading(false);
     }
@@ -117,30 +114,29 @@ export default function AdminMessages() {
     }
   }, []);
 
-  const markConversationAsRead = useCallback(async (conversationId) => {
-    if (!conversationId) return;
-    
+  const markConversationAsRead = useCallback(async (userId) => {
+    if (!userId) return;
     try {
-      console.log(`🟢 [ADMIN] Marquage conversation ${conversationId} comme lue`);
-      await api.put(`/chat/admin/conversations/${conversationId}/read`);
-      
-      setConversations(prev => prev.map(conv => {
-        if (conv._id === conversationId) {
-          const oldUnread = conv.unreadCount || 0;
-          setUnreadCount(prevCount => Math.max(0, prevCount - oldUnread));
-          return { ...conv, unreadCount: 0 };
-        }
-        return conv;
-      }));
+      await api.put(`/admin/messaging/conversations/${userId}/read`);
+      setConversations(prev =>
+        prev.map(conv => {
+          if (conv.userId === userId) {
+            const oldUnread = conv.unreadCount || 0;
+            setUnreadCount(prevCount => Math.max(0, prevCount - oldUnread));
+            return { ...conv, unreadCount: 0 };
+          }
+          return conv;
+        })
+      );
     } catch (error) {
-      console.error('❌ Erreur marquage lu:', error);
+      console.error('Erreur marquage lu:', error);
     }
   }, []);
 
+  // ---------- Initialisation ----------
   useEffect(() => {
     const token = localStorage.getItem('token');
     const user = JSON.parse(localStorage.getItem('velvetUser') || '{}');
-    
     if (!token || user.role !== 'admin') {
       navigate('/auth');
       return;
@@ -151,38 +147,35 @@ export default function AdminMessages() {
   }, [navigate, fetchConversations, fetchAllUsers, fetchProducts]);
 
   useEffect(() => {
-    if (activeConversation) {
-      markConversationAsRead(activeConversation._id);
+    if (activeConversation?.userId) {
+      markConversationAsRead(activeConversation.userId);
     }
   }, [activeConversation, markConversationAsRead]);
 
+  // WebSocket
   useEffect(() => {
-    const admin = JSON.parse(localStorage.getItem('velvetUser') || '{}');
-    if (admin._id) {
-      const socket = initSocket(admin._id);
-      
-      socket.on('new-message', (data) => {
-        console.log('📨 Nouveau message reçu admin:', data);
-        fetchConversations();
-        if (activeConversation?._id === data.conversationId) {
-          fetchMessages(activeConversation._id);
-        }
-      });
-      
-      return () => {
-        socket.off('new-message');
-      };
-    }
-  }, [activeConversation, fetchConversations, fetchMessages]);
+    if (!adminId) return;
+    const socket = initSocket(adminId);
+    socket.on('new-message', (data) => {
+      console.log('📨 Nouveau message reçu:', data);
+      fetchConversations();
+      if (activeConversation?.userId === data.senderId) {
+        fetchMessages(activeConversation.userId);
+      }
+    });
+    return () => {
+      socket.off('new-message');
+    };
+  }, [activeConversation, fetchConversations, fetchMessages, adminId]);
 
+  // ---------- Actions ----------
   const sendMessage = async (messageContent = null, type = 'text', productData = null) => {
     const contentToSend = messageContent || inputMessage;
-    if ((!contentToSend.trim() && type === 'text') || !activeConversation || sending) return;
-    
+    if ((!contentToSend.trim() && type === 'text') || !activeConversation?.userId || sending) return;
+
     setSending(true);
-    
     const tempId = Date.now();
-    const messageData = {
+    const tempMessage = {
       _id: tempId,
       content: type === 'text' ? contentToSend : (type === 'product' ? `📦 Produit: ${productData?.name}` : '📷 Image partagée'),
       senderId: adminId,
@@ -191,14 +184,12 @@ export default function AdminMessages() {
       temp: true,
       type: type,
     };
-    
-    setMessages(prev => [...prev, messageData]);
+    setMessages(prev => [...prev, tempMessage]);
     if (type === 'text') setInputMessage('');
     setTimeout(() => scrollToBottom(), 100);
-    
+
     try {
-      console.log(`🟢 [ADMIN] Envoi message à /chat/admin/send/${activeConversation.userId}`);
-      await api.post(`/chat/admin/send/${activeConversation.userId}`, {
+      await api.post(`/admin/messaging/send/${activeConversation.userId}`, {
         message: contentToSend,
         type: type,
         imageUrl: type === 'image' ? contentToSend : null,
@@ -206,11 +197,10 @@ export default function AdminMessages() {
         productName: type === 'product' ? productData?.name : null,
         productPrice: type === 'product' ? productData?.price : null
       });
-      
-      await fetchMessages(activeConversation._id);
+      await fetchMessages(activeConversation.userId);
       await fetchConversations();
     } catch (error) {
-      console.error('❌ Erreur envoi message:', error);
+      console.error('Erreur envoi message:', error);
       setMessages(prev => prev.filter(m => m._id !== tempId));
       alert('Erreur lors de l\'envoi du message');
     } finally {
@@ -223,21 +213,17 @@ export default function AdminMessages() {
   const handleImageUpload = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    
     if (!file.type.startsWith('image/')) {
       alert('Veuillez sélectionner une image');
       return;
     }
-    
     if (file.size > 2 * 1024 * 1024) {
       alert('L\'image ne doit pas dépasser 2MB');
       return;
     }
-    
     setUploadingImage(true);
     const formData = new FormData();
     formData.append('image', file);
-    
     try {
       const response = await api.post('/upload/message-image', formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
@@ -254,12 +240,11 @@ export default function AdminMessages() {
 
   const startNewConversation = async () => {
     if (!selectedNewUser || !newChatMessage.trim()) return;
-    
     setSending(true);
     try {
-      await api.post(`/admin/conversations/start`, {
-        userId: selectedNewUser._id,
-        message: newChatMessage
+      await api.post(`/admin/messaging/send/${selectedNewUser._id}`, {
+        message: newChatMessage,
+        type: 'text'
       });
       setShowNewChatModal(false);
       setSelectedNewUser(null);
@@ -273,35 +258,26 @@ export default function AdminMessages() {
     }
   };
 
-  const closeConversation = () => {
-    if (window.confirm('Fermer cette conversation ? Vous pourrez toujours y accéder depuis la liste.')) {
-      setActiveConversation(null);
-      setMessages([]);
-    }
-  };
-
   const deleteConversation = async (conversationId, e) => {
     e.stopPropagation();
-    if (window.confirm('Supprimer cette conversation ? Cette action est irréversible.')) {
-      try {
-        console.log(`🟢 [ADMIN] Suppression conversation /chat/admin/conversations/${conversationId}`);
-        await api.delete(`/chat/admin/conversations/${conversationId}`);
-        fetchConversations();
-        if (activeConversation?._id === conversationId) {
-          setActiveConversation(null);
-          setMessages([]);
-        }
-      } catch (error) {
-        console.error('❌ Erreur suppression:', error);
-        alert('Erreur lors de la suppression');
+    if (!window.confirm('Supprimer cette conversation ? Cette action est irréversible.')) return;
+    try {
+      await api.delete(`/admin/messaging/conversations/${conversationId}`);
+      fetchConversations();
+      if (activeConversation?._id === conversationId) {
+        setActiveConversation(null);
+        setMessages([]);
       }
+    } catch (error) {
+      console.error('Erreur suppression:', error);
+      alert('Erreur lors de la suppression');
     }
   };
 
   const refreshData = () => {
     fetchConversations();
-    if (activeConversation) {
-      fetchMessages(activeConversation._id);
+    if (activeConversation?.userId) {
+      fetchMessages(activeConversation.userId);
     }
   };
 
@@ -312,6 +288,7 @@ export default function AdminMessages() {
     }
   };
 
+  // Filtres
   const filteredConversations = conversations.filter(conv => {
     const matchesSearch = conv.userName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
                          conv.userEmail?.toLowerCase().includes(searchTerm.toLowerCase());
@@ -332,28 +309,23 @@ export default function AdminMessages() {
     (product.brand && product.brand.toLowerCase().includes(productSearchTerm.toLowerCase()))
   ).slice(0, 10);
 
+  // UI Helpers
   const getUserIcon = (userType) => {
-    switch(userType) {
-      case 'seller': return 'storefront';
-      case 'admin': return 'admin_panel_settings';
-      default: return 'person';
-    }
+    if (userType === 'seller') return 'storefront';
+    if (userType === 'admin') return 'admin_panel_settings';
+    return 'person';
   };
 
   const getUserTypeLabel = (userType) => {
-    switch(userType) {
-      case 'seller': return 'Vendeur';
-      case 'admin': return 'Administrateur';
-      default: return 'Client';
-    }
+    if (userType === 'seller') return 'Vendeur';
+    if (userType === 'admin') return 'Administrateur';
+    return 'Client';
   };
 
   const getUserTypeColor = (userType) => {
-    switch(userType) {
-      case 'seller': return 'bg-amber-100 text-amber-700';
-      case 'admin': return 'bg-primary/10 text-primary';
-      default: return 'bg-blue-100 text-blue-700';
-    }
+    if (userType === 'seller') return 'bg-amber-100 text-amber-700';
+    if (userType === 'admin') return 'bg-primary/10 text-primary';
+    return 'bg-blue-100 text-blue-700';
   };
 
   if (loading) {
@@ -370,9 +342,10 @@ export default function AdminMessages() {
   return (
     <AdminLayout>
       <div className="h-[calc(100vh-120px)] flex flex-col">
+        {/* Header identique à la version précédente */}
         <div className="flex justify-between items-center mb-4">
           <div>
-            <h1 className="text-2xl font-headline italic text-primary">Messagerie</h1>
+            <h1 className="text-2xl font-headline italic text-primary">Messagerie Admin</h1>
             <p className="text-sm text-stone-500 mt-1">Communications avec les clients et vendeurs</p>
           </div>
           <div className="flex items-center gap-3">
@@ -383,11 +356,7 @@ export default function AdminMessages() {
               <span className="material-symbols-outlined text-base">chat</span>
               Nouvelle conversation
             </button>
-            <button
-              onClick={refreshData}
-              className="p-2 rounded-lg hover:bg-stone-100 transition"
-              title="Rafraîchir"
-            >
+            <button onClick={refreshData} className="p-2 rounded-lg hover:bg-stone-100 transition" title="Rafraîchir">
               <span className="material-symbols-outlined text-stone-500 text-base">refresh</span>
             </button>
             <div className="relative">
@@ -409,9 +378,7 @@ export default function AdminMessages() {
                   </div>
                   <div className="max-h-64 overflow-y-auto">
                     {conversations.filter(c => c.unreadCount > 0).length === 0 ? (
-                      <div className="p-4 text-center text-stone-400 text-sm">
-                        Aucune nouvelle notification
-                      </div>
+                      <div className="p-4 text-center text-stone-400 text-sm">Aucune nouvelle notification</div>
                     ) : (
                       conversations.filter(c => c.unreadCount > 0).map(conv => (
                         <div
@@ -419,7 +386,7 @@ export default function AdminMessages() {
                           className="p-3 hover:bg-stone-50 cursor-pointer transition"
                           onClick={() => {
                             setActiveConversation(conv);
-                            fetchMessages(conv._id);
+                            fetchMessages(conv.userId);
                             setShowNotifications(false);
                           }}
                         >
@@ -428,9 +395,7 @@ export default function AdminMessages() {
                               {getAvatarUrl(conv.userAvatar) ? (
                                 <img src={getAvatarUrl(conv.userAvatar)} alt="" className="w-full h-full object-cover rounded-full" />
                               ) : (
-                                <span className="material-symbols-outlined text-primary text-sm">
-                                  {getUserIcon(conv.userType)}
-                                </span>
+                                <span className="material-symbols-outlined text-primary text-sm">{getUserIcon(conv.userType)}</span>
                               )}
                             </div>
                             <div className="flex-1">
@@ -449,48 +414,21 @@ export default function AdminMessages() {
           </div>
         </div>
 
+        {/* Corps principal (liste + chat) - inchangé structurellement */}
         <div className="flex-1 flex overflow-hidden bg-white rounded-xl shadow-sm border border-stone-100">
-          {/* Conversations List */}
+          {/* Colonne liste */}
           <div className="w-80 border-r border-stone-200 flex flex-col bg-white rounded-l-xl">
             <div className="p-4 border-b">
               <div className="flex gap-2 mb-3">
-                <button
-                  onClick={() => setFilterType('all')}
-                  className={`flex-1 py-2 rounded-lg text-sm font-medium transition ${
-                    filterType === 'all' ? 'bg-primary text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-                  }`}
-                >
-                  Tous ({conversations.length})
-                </button>
-                <button
-                  onClick={() => setFilterType('user')}
-                  className={`flex-1 py-2 rounded-lg text-sm font-medium transition ${
-                    filterType === 'user' ? 'bg-primary text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-                  }`}
-                >
-                  Clients ({conversations.filter(c => c.userType === 'user').length})
-                </button>
-                <button
-                  onClick={() => setFilterType('seller')}
-                  className={`flex-1 py-2 rounded-lg text-sm font-medium transition ${
-                    filterType === 'seller' ? 'bg-primary text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-                  }`}
-                >
-                  Vendeurs ({conversations.filter(c => c.userType === 'seller').length})
-                </button>
+                <button onClick={() => setFilterType('all')} className={`flex-1 py-2 rounded-lg text-sm font-medium transition ${filterType === 'all' ? 'bg-primary text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'}`}>Tous ({conversations.length})</button>
+                <button onClick={() => setFilterType('user')} className={`flex-1 py-2 rounded-lg text-sm font-medium transition ${filterType === 'user' ? 'bg-primary text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'}`}>Clients ({conversations.filter(c => c.userType === 'user').length})</button>
+                <button onClick={() => setFilterType('seller')} className={`flex-1 py-2 rounded-lg text-sm font-medium transition ${filterType === 'seller' ? 'bg-primary text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'}`}>Vendeurs ({conversations.filter(c => c.userType === 'seller').length})</button>
               </div>
               <div className="relative">
-                <input
-                  className="w-full bg-stone-50 rounded-lg pl-10 pr-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  placeholder="Rechercher par nom ou email..."
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                />
+                <input className="w-full bg-stone-50 rounded-lg pl-10 pr-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40" placeholder="Rechercher par nom ou email..." type="text" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
                 <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 text-base">search</span>
               </div>
             </div>
-
             <div className="flex-1 overflow-y-auto">
               {filteredConversations.length === 0 ? (
                 <div className="text-center py-12 text-stone-500">
@@ -504,11 +442,9 @@ export default function AdminMessages() {
                     key={conv._id}
                     onClick={() => {
                       setActiveConversation(conv);
-                      fetchMessages(conv._id);
+                      fetchMessages(conv.userId);
                     }}
-                    className={`w-full p-4 text-left hover:bg-stone-50 transition-all relative group ${
-                      activeConversation?._id === conv._id ? 'bg-primary/5' : ''
-                    }`}
+                    className={`w-full p-4 text-left hover:bg-stone-50 transition-all relative group ${activeConversation?._id === conv._id ? 'bg-primary/5' : ''}`}
                   >
                     <div className="flex items-start gap-3">
                       <div className="relative">
@@ -516,14 +452,10 @@ export default function AdminMessages() {
                           {getAvatarUrl(conv.userAvatar) ? (
                             <img src={getAvatarUrl(conv.userAvatar)} alt={conv.userName} className="w-full h-full object-cover" />
                           ) : (
-                            <span className="material-symbols-outlined text-primary text-xl">
-                              {getUserIcon(conv.userType)}
-                            </span>
+                            <span className="material-symbols-outlined text-primary text-xl">{getUserIcon(conv.userType)}</span>
                           )}
                         </div>
-                        {conv.userType === 'seller' && (
-                          <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-amber-500 rounded-full border-2 border-white"></div>
-                        )}
+                        {conv.userType === 'seller' && <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-amber-500 rounded-full border-2 border-white"></div>}
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex justify-between items-center">
@@ -533,21 +465,12 @@ export default function AdminMessages() {
                         <p className="text-xs text-stone-500 truncate mt-0.5">{conv.lastMessage || 'Aucun message'}</p>
                         <p className="text-[10px] text-stone-400 truncate">{conv.userEmail}</p>
                         <div className="flex items-center gap-2 mt-1">
-                          <span className={`text-[9px] px-1.5 py-0.5 rounded-full ${getUserTypeColor(conv.userType)}`}>
-                            {getUserTypeLabel(conv.userType)}
-                          </span>
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded-full ${getUserTypeColor(conv.userType)}`}>{getUserTypeLabel(conv.userType)}</span>
                         </div>
                       </div>
-                      {conv.unreadCount > 0 && (
-                        <span className="w-5 h-5 bg-red-500 rounded-full text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">
-                          {conv.unreadCount}
-                        </span>
-                      )}
+                      {conv.unreadCount > 0 && <span className="w-5 h-5 bg-red-500 rounded-full text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">{conv.unreadCount}</span>}
                     </div>
-                    <button
-                      onClick={(e) => deleteConversation(conv._id, e)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition p-1.5 rounded-lg hover:bg-red-100 text-stone-400 hover:text-red-600"
-                    >
+                    <button onClick={(e) => deleteConversation(conv._id, e)} className="absolute right-3 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition p-1.5 rounded-lg hover:bg-red-100 text-stone-400 hover:text-red-600">
                       <span className="material-symbols-outlined text-sm">delete</span>
                     </button>
                   </button>
@@ -556,10 +479,11 @@ export default function AdminMessages() {
             </div>
           </div>
 
-          {/* Chat Area */}
+          {/* Zone de chat */}
           <div className="flex-1 flex flex-col bg-white rounded-r-xl">
             {activeConversation ? (
               <>
+                {/* En-tête */}
                 <div className="flex items-center justify-between p-4 border-b bg-white rounded-tr-xl">
                   <div className="flex items-center gap-3">
                     <div className="relative">
@@ -567,40 +491,27 @@ export default function AdminMessages() {
                         {getAvatarUrl(activeConversation.userAvatar) ? (
                           <img src={getAvatarUrl(activeConversation.userAvatar)} alt={activeConversation.userName} className="w-full h-full object-cover" />
                         ) : (
-                          <span className="material-symbols-outlined text-primary text-xl">
-                            {getUserIcon(activeConversation.userType)}
-                          </span>
+                          <span className="material-symbols-outlined text-primary text-xl">{getUserIcon(activeConversation.userType)}</span>
                         )}
                       </div>
-                      {activeConversation.userType === 'seller' && (
-                        <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-amber-500 rounded-full border-2 border-white"></div>
-                      )}
+                      {activeConversation.userType === 'seller' && <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-amber-500 rounded-full border-2 border-white"></div>}
                     </div>
                     <div>
                       <h2 className="font-headline font-bold text-primary">{activeConversation.userName}</h2>
-                      <p className="text-xs text-stone-500">
-                        {getUserTypeLabel(activeConversation.userType)} • {activeConversation.userEmail}
-                      </p>
+                      <p className="text-xs text-stone-500">{getUserTypeLabel(activeConversation.userType)} • {activeConversation.userEmail}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button
-                      onClick={closeConversation}
-                      className="p-2 rounded-lg hover:bg-stone-100 transition"
-                      title="Fermer la conversation"
-                    >
+                    <button onClick={() => setActiveConversation(null)} className="p-2 rounded-lg hover:bg-stone-100 transition" title="Fermer">
                       <span className="material-symbols-outlined text-stone-400 text-base">close</span>
                     </button>
-                    <button
-                      onClick={refreshData}
-                      className="p-2 rounded-lg hover:bg-stone-100 transition"
-                      title="Rafraîchir"
-                    >
+                    <button onClick={refreshData} className="p-2 rounded-lg hover:bg-stone-100 transition" title="Rafraîchir">
                       <span className="material-symbols-outlined text-stone-400 text-base">refresh</span>
                     </button>
                   </div>
                 </div>
 
+                {/* Messages */}
                 <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-stone-50/30">
                   {messages.length === 0 ? (
                     <div className="flex flex-col items-center justify-center h-full text-center">
@@ -612,16 +523,13 @@ export default function AdminMessages() {
                     </div>
                   ) : (
                     messages.map((msg, idx) => {
-                      const isFromAdmin = msg.senderRole === 'admin' || msg.sender === 'admin';
+                      const isFromAdmin = msg.senderRole === 'admin';
                       const showDate = idx === 0 || formatDate(msg.createdAt) !== formatDate(messages[idx - 1]?.createdAt);
-                      
                       return (
                         <div key={msg._id || idx}>
                           {showDate && (
                             <div className="flex justify-center my-4">
-                              <span className="text-[10px] bg-stone-200 text-stone-500 px-2 py-0.5 rounded-full">
-                                {formatDate(msg.createdAt)}
-                              </span>
+                              <span className="text-[10px] bg-stone-200 text-stone-500 px-2 py-0.5 rounded-full">{formatDate(msg.createdAt)}</span>
                             </div>
                           )}
                           <div className={`flex ${isFromAdmin ? 'justify-end' : 'justify-start'} mb-3`}>
@@ -630,44 +538,21 @@ export default function AdminMessages() {
                                 {getAvatarUrl(activeConversation.userAvatar) ? (
                                   <img src={getAvatarUrl(activeConversation.userAvatar)} alt="" className="w-full h-full object-cover" />
                                 ) : (
-                                  <span className="material-symbols-outlined text-primary text-sm">
-                                    {getUserIcon(activeConversation.userType)}
-                                  </span>
+                                  <span className="material-symbols-outlined text-primary text-sm">{getUserIcon(activeConversation.userType)}</span>
                                 )}
                               </div>
                             )}
                             <div className={`max-w-[70%] ${isFromAdmin ? 'order-1' : ''}`}>
-                              <div className={`p-3 rounded-2xl ${
-  isFromAdmin 
-    ? 'bg-primary text-white rounded-br-none'
-    : 'bg-white text-stone-700 rounded-bl-none shadow-sm border border-stone-100'
-}`}>
-  {/* Afficher l'image si présente */}
-  {msg.imageUrl && (
-    <div className="mb-2">
-      <img 
-        src={getImageUrl(msg.imageUrl)} 
-        alt="Image partagée" 
-        className="max-w-full max-h-48 rounded-lg cursor-pointer hover:opacity-90 transition"
-        onClick={() => window.open(getImageUrl(msg.imageUrl), '_blank')}
-      />
-    </div>
-  )}
-  
-  {/* Afficher le texte (sauf si c'est juste un placeholder d'image) */}
-  {msg.content && !msg.content.startsWith('📷') && (
-    <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
-  )}
-  
-  {/* Afficher "Image partagée" si c'est une image sans texte */}
-  {msg.type === 'image' && (!msg.content || msg.content === '📷 Image partagée') && (
-    <p className="text-sm opacity-75">📷 Image partagée</p>
-  )}
-  
-  <p className={`text-[10px] mt-1 ${isFromAdmin ? 'text-white/60' : 'text-stone-400'}`}>
-    {formatTime(msg.createdAt)}
-  </p>
-</div>
+                              <div className={`p-3 rounded-2xl ${isFromAdmin ? 'bg-primary text-white rounded-br-none' : 'bg-white text-stone-700 rounded-bl-none shadow-sm border border-stone-100'}`}>
+                                {msg.imageUrl && (
+                                  <div className="mb-2">
+                                    <img src={getImageUrl(msg.imageUrl)} alt="Image" className="max-w-full max-h-48 rounded-lg cursor-pointer hover:opacity-90 transition" onClick={() => window.open(getImageUrl(msg.imageUrl), '_blank')} />
+                                  </div>
+                                )}
+                                {msg.content && !msg.content.startsWith('📷') && <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>}
+                                {msg.type === 'image' && (!msg.content || msg.content === '📷 Image partagée') && <p className="text-sm opacity-75">📷 Image partagée</p>}
+                                <p className={`text-[10px] mt-1 ${isFromAdmin ? 'text-white/60' : 'text-stone-400'}`}>{formatTime(msg.createdAt)}</p>
+                              </div>
                             </div>
                             {isFromAdmin && (
                               <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center ml-2 flex-shrink-0">
@@ -682,95 +567,46 @@ export default function AdminMessages() {
                   <div ref={messagesEndRef} />
                 </div>
 
+                {/* Zone de saisie */}
                 <div className="p-4 border-t bg-white rounded-br-xl">
                   {showProductSearch && (
                     <div className="mb-3 p-3 bg-stone-50 rounded-xl">
                       <div className="relative mb-2">
-                        <input
-                          type="text"
-                          placeholder="Rechercher un produit..."
-                          value={productSearchTerm}
-                          onChange={(e) => setProductSearchTerm(e.target.value)}
-                          className="w-full pl-8 pr-4 py-2 text-sm border border-stone-200 rounded-lg focus:ring-2 focus:ring-primary/40 outline-none"
-                          autoFocus
-                        />
+                        <input type="text" placeholder="Rechercher un produit..." value={productSearchTerm} onChange={(e) => setProductSearchTerm(e.target.value)} className="w-full pl-8 pr-4 py-2 text-sm border border-stone-200 rounded-lg focus:ring-2 focus:ring-primary/40 outline-none" autoFocus />
                         <span className="material-symbols-outlined absolute left-2 top-1/2 -translate-y-1/2 text-stone-400 text-sm">search</span>
                       </div>
                       <div className="max-h-48 overflow-y-auto space-y-1">
                         {filteredProducts.map(product => (
-                          <button
-                            key={product._id}
-                            onClick={() => sendMessage(null, 'product', product)}
-                            className="w-full p-2 text-left hover:bg-white rounded-lg transition flex items-center gap-3"
-                          >
+                          <button key={product._id} onClick={() => sendMessage(null, 'product', product)} className="w-full p-2 text-left hover:bg-white rounded-lg transition flex items-center gap-3">
                             <div className="w-10 h-10 rounded bg-stone-100 overflow-hidden">
-                              {product.images?.[0] && (
-                                <img src={getImageUrl(product.images[0])} alt={product.name} className="w-full h-full object-cover" />
-                              )}
+                              {product.images?.[0] && <img src={getImageUrl(product.images[0])} alt={product.name} className="w-full h-full object-cover" />}
                             </div>
                             <div className="flex-1">
                               <p className="text-sm font-medium">{product.name}</p>
-                              <p className="text-xs text-stone-500">{product.price}€</p>
+                              <p className="text-xs text-stone-500">{product.price} DA</p>
                             </div>
                           </button>
                         ))}
-                        {filteredProducts.length === 0 && productSearchTerm && (
-                          <p className="text-center text-sm text-stone-400 py-2">Aucun produit trouvé</p>
-                        )}
+                        {filteredProducts.length === 0 && productSearchTerm && <p className="text-center text-sm text-stone-400 py-2">Aucun produit trouvé</p>}
                       </div>
                     </div>
                   )}
-                  
                   <div className="flex gap-2 items-end">
                     <div className="flex-1 relative">
-                      <textarea
-                        ref={inputRef}
-                        value={inputMessage}
-                        onChange={(e) => setInputMessage(e.target.value)}
-                        onKeyPress={handleKeyPress}
-                        rows={1}
-                        className="w-full bg-stone-50 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none overflow-y-auto max-h-32"
-                        placeholder="Écrivez votre message..."
-                        style={{ minHeight: '44px' }}
-                        disabled={sending}
-                      />
+                      <textarea ref={inputRef} value={inputMessage} onChange={(e) => setInputMessage(e.target.value)} onKeyPress={handleKeyPress} rows={1} className="w-full bg-stone-50 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none overflow-y-auto max-h-32" placeholder="Écrivez votre message..." style={{ minHeight: '44px' }} disabled={sending} />
                     </div>
-                    
-                    <button
-                      onClick={() => setShowProductSearch(!showProductSearch)}
-                      className="p-2.5 rounded-xl bg-stone-100 text-stone-600 hover:bg-stone-200 transition"
-                      title="Partager un produit"
-                    >
+                    <button onClick={() => setShowProductSearch(!showProductSearch)} className="p-2.5 rounded-xl bg-stone-100 text-stone-600 hover:bg-stone-200 transition" title="Partager un produit">
                       <span className="material-symbols-outlined text-base">inventory_2</span>
                     </button>
-                    
-                    <button
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={uploadingImage}
-                      className="p-2.5 rounded-xl bg-stone-100 text-stone-600 hover:bg-stone-200 transition disabled:opacity-50"
-                      title="Envoyer une image"
-                    >
+                    <button onClick={() => fileInputRef.current?.click()} disabled={uploadingImage} className="p-2.5 rounded-xl bg-stone-100 text-stone-600 hover:bg-stone-200 transition disabled:opacity-50" title="Envoyer une image">
                       <span className="material-symbols-outlined text-base">{uploadingImage ? 'hourglass_empty' : 'image'}</span>
                     </button>
-                    <input
-                      type="file"
-                      ref={fileInputRef}
-                      onChange={handleImageUpload}
-                      accept="image/*"
-                      className="hidden"
-                    />
-                    
-                    <button
-                      onClick={() => sendMessage()}
-                      disabled={!inputMessage.trim() || sending}
-                      className="bg-gradient-to-r from-primary to-primary/80 text-white p-2.5 rounded-xl hover:from-primary/90 hover:to-primary transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed shadow-md"
-                    >
+                    <input type="file" ref={fileInputRef} onChange={handleImageUpload} accept="image/*" className="hidden" />
+                    <button onClick={() => sendMessage()} disabled={!inputMessage.trim() || sending} className="bg-gradient-to-r from-primary to-primary/80 text-white p-2.5 rounded-xl hover:from-primary/90 hover:to-primary transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed shadow-md">
                       <span className="material-symbols-outlined text-base">{sending ? 'hourglass_empty' : 'send'}</span>
                     </button>
                   </div>
-                  <p className="text-[10px] text-stone-400 mt-2 text-center">
-                    Appuyez sur Entrée pour envoyer • Shift + Entrée pour retour à la ligne
-                  </p>
+                  <p className="text-[10px] text-stone-400 mt-2 text-center">Appuyez sur Entrée pour envoyer • Shift + Entrée pour retour à la ligne</p>
                 </div>
               </>
             ) : (
@@ -788,17 +624,14 @@ export default function AdminMessages() {
         </div>
       </div>
 
-      {/* Modal Nouvelle Conversation */}
+      {/* Modal Nouvelle conversation */}
       {showNewChatModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => setShowNewChatModal(false)}>
           <div className="bg-white rounded-2xl max-w-md w-full mx-4 p-6 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex justify-between items-center mb-4">
               <h2 className="font-headline text-xl text-primary">Nouvelle conversation</h2>
-              <button onClick={() => setShowNewChatModal(false)} className="text-stone-400 hover:text-stone-600">
-                <span className="material-symbols-outlined">close</span>
-              </button>
+              <button onClick={() => setShowNewChatModal(false)} className="text-stone-400 hover:text-stone-600"><span className="material-symbols-outlined">close</span></button>
             </div>
-            
             <div className="mb-4">
               <label className="block text-sm text-stone-500 mb-2">Choisir un utilisateur</label>
               <div className="max-h-48 overflow-y-auto space-y-2 border border-stone-200 rounded-xl p-2">
@@ -806,65 +639,30 @@ export default function AdminMessages() {
                   <p className="text-center text-sm text-stone-400 py-4">Aucun utilisateur disponible</p>
                 ) : (
                   availableUsers.map(user => (
-                    <button
-                      key={user._id}
-                      onClick={() => setSelectedNewUser(user)}
-                      className={`w-full p-3 text-left hover:bg-stone-50 rounded-lg transition flex items-center gap-3 ${
-                        selectedNewUser?._id === user._id ? 'bg-primary/10 border border-primary/20' : ''
-                      }`}
-                    >
+                    <button key={user._id} onClick={() => setSelectedNewUser(user)} className={`w-full p-3 text-left hover:bg-stone-50 rounded-lg transition flex items-center gap-3 ${selectedNewUser?._id === user._id ? 'bg-primary/10 border border-primary/20' : ''}`}>
                       <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center overflow-hidden">
-                        {getAvatarUrl(user.avatar) ? (
-                          <img src={getAvatarUrl(user.avatar)} alt={user.name} className="w-full h-full object-cover" />
-                        ) : (
-                          <span className="material-symbols-outlined text-primary text-xl">
-                            {getUserIcon(user.role)}
-                          </span>
-                        )}
+                        {getAvatarUrl(user.avatar) ? <img src={getAvatarUrl(user.avatar)} alt={user.name} className="w-full h-full object-cover" /> : <span className="material-symbols-outlined text-primary text-xl">{getUserIcon(user.role)}</span>}
                       </div>
                       <div className="flex-1">
                         <p className="font-medium text-sm">{user.name}</p>
                         <p className="text-xs text-stone-500">{user.email}</p>
-                        <span className={`text-[9px] px-1.5 py-0.5 rounded-full ${getUserTypeColor(user.role)}`}>
-                          {getUserTypeLabel(user.role)}
-                        </span>
+                        <span className={`text-[9px] px-1.5 py-0.5 rounded-full ${getUserTypeColor(user.role)}`}>{getUserTypeLabel(user.role)}</span>
                       </div>
-                      {selectedNewUser?._id === user._id && (
-                        <span className="material-symbols-outlined text-primary text-sm">check_circle</span>
-                      )}
+                      {selectedNewUser?._id === user._id && <span className="material-symbols-outlined text-primary text-sm">check_circle</span>}
                     </button>
                   ))
                 )}
               </div>
             </div>
-            
             {selectedNewUser && (
               <div className="space-y-4">
                 <div>
                   <label className="block text-sm text-stone-500 mb-1">Premier message</label>
-                  <textarea
-                    value={newChatMessage}
-                    onChange={(e) => setNewChatMessage(e.target.value)}
-                    rows={4}
-                    className="w-full px-4 py-2 border border-stone-200 rounded-xl focus:ring-2 focus:ring-primary/40 outline-none resize-none"
-                    placeholder="Écrivez votre premier message..."
-                    autoFocus
-                  />
+                  <textarea value={newChatMessage} onChange={(e) => setNewChatMessage(e.target.value)} rows={4} className="w-full px-4 py-2 border border-stone-200 rounded-xl focus:ring-2 focus:ring-primary/40 outline-none resize-none" placeholder="Écrivez votre premier message..." autoFocus />
                 </div>
                 <div className="flex gap-3 pt-2">
-                  <button
-                    onClick={startNewConversation}
-                    disabled={!newChatMessage.trim() || sending}
-                    className="flex-1 bg-primary text-white py-2.5 rounded-xl font-medium hover:bg-stone-700 transition disabled:opacity-50"
-                  >
-                    {sending ? 'Envoi...' : 'Envoyer'}
-                  </button>
-                  <button
-                    onClick={() => setSelectedNewUser(null)}
-                    className="flex-1 border border-stone-200 py-2.5 rounded-xl hover:bg-stone-50 transition"
-                  >
-                    Retour
-                  </button>
+                  <button onClick={startNewConversation} disabled={!newChatMessage.trim() || sending} className="flex-1 bg-primary text-white py-2.5 rounded-xl font-medium hover:bg-stone-700 transition disabled:opacity-50">{sending ? 'Envoi...' : 'Envoyer'}</button>
+                  <button onClick={() => setSelectedNewUser(null)} className="flex-1 border border-stone-200 py-2.5 rounded-xl hover:bg-stone-50 transition">Retour</button>
                 </div>
               </div>
             )}
